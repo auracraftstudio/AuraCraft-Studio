@@ -14,6 +14,8 @@ def isolate_test_environment(monkeypatch):
     monkeypatch.setenv("DATABASE_URL", "")
     monkeypatch.setenv("REQUIRE_DATABASE_URL", "false")
     monkeypatch.setenv("APP_ENV", "test")
+    monkeypatch.delenv("API_AUTH_TOKEN", raising=False)
+    monkeypatch.delenv("ALLOWED_ORIGINS", raising=False)
     # Allow test Telegram user IDs (7890) so webhook tests pass
     allowed = os.getenv("TELEGRAM_ALLOWED_USER_IDS", "")
     if allowed:

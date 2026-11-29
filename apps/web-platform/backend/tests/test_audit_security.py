@@ -221,6 +221,7 @@ def test_telegram_get_me_proxy_returns_only_public_bot_identity(monkeypatch):
             assert isinstance(headers, dict)
             return FakeResponse()
 
+    monkeypatch.delenv("TELEGRAM_API_PROXY_URL", raising=False)
     monkeypatch.setattr(main, "TELEGRAM_BOT_TOKEN", "test-token")
     monkeypatch.setattr(main.httpx, "AsyncClient", FakeClient)
     result = asyncio.run(main.telegram_bot_test())
