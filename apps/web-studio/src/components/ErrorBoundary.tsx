@@ -1,5 +1,6 @@
 import React, { Component, type ReactNode } from 'react';
-import { AlertTriangle, RefreshCw, RotateCcw } from 'lucide-react';
+import { AlertTriangle, RotateCcw } from 'lucide-react';
+import { recordTelemetryError } from '../utils/telemetry';
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -22,6 +23,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 
   componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
     console.error('AuraCraft Studio ErrorBoundary caught an error:', error, errorInfo);
+    recordTelemetryError(error.message || 'React render exception', 'ErrorBoundary', error.stack || errorInfo.componentStack || '');
   }
 
   handleReset = () => {
@@ -101,7 +103,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
                   color: 'var(--text-1)',
                 }}
               >
-                <RefreshCw className="w-4 h-4" />
+                <RotateCcw className="w-4 h-4" />
                 Reload Page
               </button>
             </div>

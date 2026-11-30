@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { Activity, Cpu, Database, Zap, ShieldCheck, DollarSign, Radio, Clock, BarChart3, ChevronDown, ChevronUp } from 'lucide-react';
+import { Activity, Cpu, Zap, ShieldCheck, DollarSign, Radio, Clock, ChevronDown, ChevronUp } from 'lucide-react';
 import { lipSync } from '../audio/lipSyncAnalyzer';
-import { translations, type Language } from '../utils/i18n';
+import { type Language } from '../utils/i18n';
+import { getTelemetrySnapshot, subscribeTelemetry } from '../utils/telemetry';
 
 interface ApiUsageCardProps {
   isSpeaking: boolean;
@@ -14,9 +15,17 @@ export const ApiUsageCard: React.FC<ApiUsageCardProps> = ({
   stageMode,
   lang = 'en',
 }) => {
-  const [requestCount, setRequestCount] = useState(18);
+  const [requestCount, setRequestCount] = useState(() => getTelemetrySnapshot().sessionRequests);
   const [isCollapsed, setIsCollapsed] = useState(true);
   const [visemes, setVisemes] = useState({ aa: 0, ih: 0, ou: 0, ee: 0, volume: 0 });
+  const isLocalHost = typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+
+  useEffect(() => {
+    const unsubscribe = subscribeTelemetry(() => {
+      setRequestCount(getTelemetrySnapshot().sessionRequests);
+    });
+    return unsubscribe;
+  }, []);
 
   useEffect(() => {
     let animId: number;
@@ -27,12 +36,6 @@ export const ApiUsageCard: React.FC<ApiUsageCardProps> = ({
     animId = requestAnimationFrame(update);
     return () => cancelAnimationFrame(animId);
   }, []);
-
-  useEffect(() => {
-    if (isSpeaking) {
-      setRequestCount(prev => prev + 1);
-    }
-  }, [isSpeaking]);
 
   const isMyanmar = lang === 'my';
 
@@ -45,11 +48,11 @@ export const ApiUsageCard: React.FC<ApiUsageCardProps> = ({
           onClick={() => setIsCollapsed(!isCollapsed)}
           className="flex items-center gap-1.5 font-bold text-slate-200 hover:text-purple-300 transition-colors cursor-pointer text-left"
         >
-          <Activity className="w-4 h-4 text-purple-400" />
+          <Activity className="w-4 h-4 text-purple-400 shrink-0" />
           <span>{isMyanmar ? 'API နှင့် စနစ်အသုံးပြုမှု' : 'API & System Usage'}</span>
           {isCollapsed ? <ChevronDown className="w-3.5 h-3.5 text-slate-400" /> : <ChevronUp className="w-3.5 h-3.5 text-slate-400" />}
         </button>
-        <div className="flex items-center gap-1 bg-emerald-500/10 border border-emerald-500/30 px-2 py-0.5 rounded-full text-[10px] text-emerald-400 font-semibold">
+        <div className="flex items-center gap-1 bg-emerald-500/10 border border-emerald-500/30 px-2 py-0.5 rounded-full text-[10px] text-emerald-400 font-semibold whitespace-nowrap shrink-0">
           <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
           <span>{isMyanmar ? 'အသင့်သုံး' : '100% Free / Online'}</span>
         </div>
@@ -60,40 +63,40 @@ export const ApiUsageCard: React.FC<ApiUsageCardProps> = ({
           {/* Grid of Key Metrics */}
           <div className="grid grid-cols-2 gap-1.5 text-[11px]">
             {/* Cost Metric */}
-            <div className="bg-[#050A14] border border-[#1a2540] p-2 rounded-xl flex items-center justify-between">
-              <div className="flex items-center gap-1.5 text-slate-400">
-                <DollarSign className="w-3.5 h-3.5 text-purple-400" />
-                <span>{isMyanmar ? 'API ကုန်ကျစရိတ်' : 'API Cost'}</span>
+            <div className="bg-[#050A14] border border-[#1a2540] p-2 rounded-xl flex items-center justify-between gap-1 min-w-0">
+              <div className="flex items-center gap-1 text-slate-400 min-w-0">
+                <DollarSign className="w-3.5 h-3.5 text-purple-400 shrink-0" />
+                <span className="truncate">{isMyanmar ? 'API ကုန်ကျစရိတ်' : 'Cost'}</span>
               </div>
-              <span className="font-mono font-bold text-slate-200">$0.00</span>
+              <span className="font-mono font-bold text-slate-200 shrink-0">$0.00</span>
             </div>
 
             {/* Requests Metric */}
-            <div className="bg-[#050A14] border border-[#1a2540] p-2 rounded-xl flex items-center justify-between">
-              <div className="flex items-center gap-1.5 text-slate-400">
-                <Zap className="w-3.5 h-3.5 text-purple-400" />
-                <span>{isMyanmar ? 'ထုတ်ယူမှု' : 'Requests'}</span>
+            <div className="bg-[#050A14] border border-[#1a2540] p-2 rounded-xl flex items-center justify-between gap-1 min-w-0">
+              <div className="flex items-center gap-1 text-slate-400 min-w-0">
+                <Zap className="w-3.5 h-3.5 text-purple-400 shrink-0" />
+                <span className="truncate">{isMyanmar ? 'ထုတ်ယူမှု' : 'Requests'}</span>
               </div>
-              <span className="font-mono font-bold text-purple-300">{requestCount}</span>
+              <span className="font-mono font-bold text-purple-300 shrink-0">{requestCount}</span>
             </div>
 
             {/* Latency */}
-            <div className="bg-[#050A14] border border-[#1a2540] p-2 rounded-xl flex items-center justify-between">
-              <div className="flex items-center gap-1.5 text-slate-400">
-                <Clock className="w-3.5 h-3.5 text-purple-400" />
-                <span>{isMyanmar ? 'တုန့်ပြန်မှု' : 'Latency'}</span>
+            <div className="bg-[#050A14] border border-[#1a2540] p-2 rounded-xl flex items-center justify-between gap-1 min-w-0">
+              <div className="flex items-center gap-1 text-slate-400 min-w-0">
+                <Clock className="w-3.5 h-3.5 text-purple-400 shrink-0" />
+                <span className="truncate">{isMyanmar ? 'တုန့်ပြန်မှု' : 'Latency'}</span>
               </div>
-              <span className="font-mono font-bold text-slate-300">~120ms</span>
+              <span className="font-mono font-bold text-slate-300 shrink-0">~120ms</span>
             </div>
 
             {/* Pipeline */}
-            <div className="bg-[#050A14] border border-[#1a2540] p-2 rounded-xl flex items-center justify-between">
-              <div className="flex items-center gap-1.5 text-slate-400">
-                <Cpu className="w-3.5 h-3.5 text-purple-400" />
-                <span>{isMyanmar ? 'အင်ဂျင်' : 'Pipeline'}</span>
+            <div className="bg-[#050A14] border border-[#1a2540] p-2 rounded-xl flex items-center justify-between gap-1 min-w-0">
+              <div className="flex items-center gap-1 text-slate-400 min-w-0">
+                <Cpu className="w-3.5 h-3.5 text-purple-400 shrink-0" />
+                <span className="truncate">{isMyanmar ? 'အင်ဂျင်' : 'Engine'}</span>
               </div>
-              <span className="font-bold text-purple-300 text-[10px]">
-                {stageMode === 'photo' ? 'Canvas Jaw' : 'Three.js 60F'}
+              <span className="font-bold text-purple-300 text-[10px] whitespace-nowrap shrink-0">
+                {stageMode === 'photo' ? 'Canvas 2D' : 'WebGL 60fps'}
               </span>
             </div>
           </div>
@@ -132,11 +135,11 @@ export const ApiUsageCard: React.FC<ApiUsageCardProps> = ({
 
           {/* Production Infrastructure Footer */}
           <div className="flex items-center justify-between text-[10px] text-slate-400 pt-1 border-t border-[#1a2540]">
-            <div className="flex items-center gap-1">
-              <ShieldCheck className="w-3 h-3 text-purple-400" />
-              <span>Edge-TTS Server (Port 8010)</span>
+            <div className="flex items-center gap-1 min-w-0 truncate">
+              <ShieldCheck className="w-3 h-3 text-purple-400 shrink-0" />
+              <span className="truncate">{isLocalHost ? 'Edge-TTS Server (:8010)' : 'Edge-TTS Cloud Engine'}</span>
             </div>
-            <span className="text-slate-500 font-mono text-[9px]">Zero-API-Key</span>
+            <span className="text-slate-500 font-mono text-[9px] shrink-0">Zero-API-Key</span>
           </div>
         </>
       )}

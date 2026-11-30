@@ -3,6 +3,7 @@ import { Volume2, Mic, Play, Loader2, Download, Sliders, Sparkles, MessageSquare
 import { lipSync } from '../audio/lipSyncAnalyzer';
 import { translations, type Language } from '../utils/i18n';
 import { API_ENDPOINTS } from '../config/api';
+import { recordApiRequest, recordTelemetryError } from '../utils/telemetry';
 
 interface VoiceSelectorProps {
   currentVoice: string;
@@ -69,6 +70,7 @@ export const VoiceSelector: React.FC<VoiceSelectorProps> = ({
           pitch: pitchStr,
         }),
       });
+      recordApiRequest(currentVoice);
 
       if (res.ok) {
         const blob = await res.blob();
@@ -86,6 +88,7 @@ export const VoiceSelector: React.FC<VoiceSelectorProps> = ({
         audio.onerror = () => { lipSync.dispose(); onSpeakingStateChange(false); };
         await audio.play();
       } else {
+        recordTelemetryError(`Edge-TTS HTTP ${res.status}`, 'VoiceSelector.tsx', '', 'warning');
         // Fallback
         const utterance = new SpeechSynthesisUtterance(testText);
         utterance.rate = rate;
@@ -96,6 +99,7 @@ export const VoiceSelector: React.FC<VoiceSelectorProps> = ({
       }
     } catch (err) {
       console.warn('Backend call failed, using client fallback:', err);
+      recordTelemetryError(err instanceof Error ? err.message : 'TTS request failed', 'VoiceSelector.tsx', err instanceof Error ? err.stack || '' : '', 'warning');
       const utterance = new SpeechSynthesisUtterance(testText);
       utterance.rate = rate;
       onSpeakingStateChange(true);
@@ -159,7 +163,7 @@ export const VoiceSelector: React.FC<VoiceSelectorProps> = ({
         </div>
 
         {/* Quick Sample Script Chips */}
-        <div className="flex items-center gap-1 overflow-x-auto pb-0.5 text-[10px]">
+        <div className="flex flex-wrap items-center gap-1 text-[10px]">
           {SAMPLE_SCRIPTS.map((s, i) => (
             <button
               key={i}

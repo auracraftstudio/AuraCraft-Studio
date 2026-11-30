@@ -181,7 +181,7 @@ const NEXUS_APPS: AppInfo[] = [
     name: "Doka AI DMS",
     subtitle: "Document Management & OCR",
     localUrl: "http://localhost:5173",
-    prodUrl: "https://doka-dms.vercel.app",
+    prodUrl: "https://doka-ai-dms.vercel.app",
     glyph: DokaGlyph,
     color: "#34d399",
     bgRgba: "rgba(52, 211, 153, 0.12)",
@@ -245,6 +245,17 @@ export function NexusAppSwitcher({
   const buttonRef = useRef<HTMLButtonElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
+  const computeDropdownPosition = () => {
+    if (!buttonRef.current || typeof window === "undefined") return;
+    const rect = buttonRef.current.getBoundingClientRect();
+    const width = Math.min(340, window.innerWidth - 24);
+    const left = Math.max(12, Math.min(window.innerWidth - width - 12, rect.right - width));
+    setDropdownPos({
+      top: rect.bottom + 8,
+      left,
+    });
+  };
+
   useEffect(() => {
     setMounted(true);
     if (typeof window !== "undefined") {
@@ -261,20 +272,25 @@ export function NexusAppSwitcher({
         setIsOpen(false);
       }
     };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setIsOpen(false);
+        buttonRef.current?.focus();
+      }
+    };
     document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
   }, []);
 
   useEffect(() => {
-    if (isOpen && buttonRef.current) {
-      const rect = buttonRef.current.getBoundingClientRect();
-      const DROPDOWN_WIDTH = 340;
-      const left = Math.max(12, Math.min(window.innerWidth - DROPDOWN_WIDTH - 12, rect.right - DROPDOWN_WIDTH));
-      setDropdownPos({
-        top: rect.bottom + 8,
-        left,
-      });
-    }
+    if (!isOpen) return;
+    computeDropdownPosition();
+    window.addEventListener("resize", computeDropdownPosition);
+    return () => window.removeEventListener("resize", computeDropdownPosition);
   }, [isOpen]);
 
   const currentApp = NEXUS_APPS.find((a) => a.id === currentAppId) || NEXUS_APPS[0];
@@ -282,11 +298,14 @@ export function NexusAppSwitcher({
   const dropdownElement = (
     <div
       ref={dropdownRef}
+      id="nexus-suite-menu"
+      role="menu"
+      aria-label="The Nexus Suite applications"
       style={{
         position: "fixed",
         top: dropdownPos.top,
         left: dropdownPos.left,
-        width: 340,
+        width: "min(340px, calc(100vw - 24px))",
         backgroundColor: "rgba(10, 14, 23, 0.96)",
         backdropFilter: "blur(24px)",
         WebkitBackdropFilter: "blur(24px)",
@@ -544,11 +563,17 @@ export function NexusAppSwitcher({
   );
 
   return (
-    <div style={{ position: "relative", display: "inline-block" }}>
+    <div style={{ position: "relative", display: "inline-block", flexShrink: 0 }}>
       <button
         ref={buttonRef}
         type="button"
-        onClick={() => setIsOpen((prev) => !prev)}
+        aria-haspopup="menu"
+        aria-expanded={isOpen}
+        aria-controls="nexus-suite-menu"
+        onClick={() => {
+          computeDropdownPosition();
+          setIsOpen((prev) => !prev);
+        }}
         style={{
           display: "inline-flex",
           alignItems: "center",
@@ -561,6 +586,8 @@ export function NexusAppSwitcher({
           fontSize: "12px",
           fontWeight: 600,
           cursor: "pointer",
+          whiteSpace: "nowrap",
+          flexShrink: 0,
           backdropFilter: "blur(12px)",
           WebkitBackdropFilter: "blur(12px)",
           boxShadow: isOpen ? "0 0 16px rgba(56, 189, 248, 0.3)" : "0 2px 8px rgba(0, 0, 0, 0.3)",

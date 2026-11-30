@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   BarChart3, TrendingUp, PieChart, KeyRound, AlertCircle, CheckCircle2, 
   XCircle, AlertTriangle, ShieldCheck, RefreshCw, Cpu, Activity,
   Server, Zap, ChevronDown, ChevronUp, Copy, Check
 } from 'lucide-react';
+import { getTelemetrySnapshot, subscribeTelemetry, clearTelemetryErrors, type TelemetryErrorEvent } from '../utils/telemetry';
 
 interface ApiKeyItem {
   name: string;
@@ -51,18 +52,6 @@ const API_KEYS: ApiKeyItem[] = [
   }
 ];
 
-interface ErrorLog {
-  id: string;
-  type: 'error' | 'warning' | 'info';
-  title: string;
-  source: string;
-  timestamp: string;
-  count: number;
-  stackTrace: string;
-}
-
-const ERROR_LOGS: ErrorLog[] = [];
-
 // 7-day request trend data
 const DAILY_REQUESTS = [
   { day: 'Mon', calls: 142 },
@@ -87,6 +76,17 @@ export function UsagePage() {
   const [expandedErrorId, setExpandedErrorId] = useState<string | null>(null);
   const [errorFilter, setErrorFilter] = useState<'all' | 'error' | 'warning'>('all');
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [liveErrors, setLiveErrors] = useState<TelemetryErrorEvent[]>(
+    () => getTelemetrySnapshot().errors
+  );
+
+  // Keep error list in sync with the telemetry module
+  useEffect(() => {
+    const unsubscribe = subscribeTelemetry(() => {
+      setLiveErrors(getTelemetrySnapshot().errors);
+    });
+    return unsubscribe;
+  }, []);
 
   const handleCopy = (name: string, val: string) => {
     navigator.clipboard.writeText(val);
@@ -96,10 +96,11 @@ export function UsagePage() {
 
   const handleRefresh = () => {
     setIsRefreshing(true);
+    clearTelemetryErrors();
     setTimeout(() => setIsRefreshing(false), 600);
   };
 
-  const filteredErrors = ERROR_LOGS.filter(e => {
+  const filteredErrors = liveErrors.filter(e => {
     if (errorFilter === 'all') return true;
     return e.type === errorFilter;
   });

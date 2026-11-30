@@ -52,8 +52,8 @@ export const ALL_STUDIO_CHARACTERS: StudioCharacter[] = [
     role: 'Executive Diplomat',
     category: 'photo',
     avatarMode: 'photo',
-    url: '/avatars/blue_hair_girl.jpg',
-    avatarThumb: '/avatars/blue_hair_girl.jpg',
+    url: '/avatars/daw_khin_diplomat.jpg',
+    avatarThumb: '/avatars/daw_khin_diplomat.jpg',
     badge: 'Real Human',
     defaultVoice: 'my-MM-NilarNeural',
     defaultEmotion: 'neutral',
@@ -64,8 +64,8 @@ export const ALL_STUDIO_CHARACTERS: StudioCharacter[] = [
     role: 'Broadcast Anchor',
     category: 'photo',
     avatarMode: 'photo',
-    url: '/avatars/blonde_cosplay_girl.jpg',
-    avatarThumb: '/avatars/blonde_cosplay_girl.jpg',
+    url: '/avatars/ko_phyo_anchor.jpg',
+    avatarThumb: '/avatars/ko_phyo_anchor.jpg',
     badge: 'Real Human',
     defaultVoice: 'my-MM-ThihaNeural',
     defaultEmotion: 'neutral',
@@ -313,12 +313,12 @@ export const StudioLeftPanel: React.FC<StudioLeftPanelProps> = ({
       </div>
 
       {/* 2. CATEGORY PILLS */}
-      <div className="px-3 pt-3 pb-2 border-b border-[#1a2540] flex items-center gap-1 overflow-x-auto text-[11px] no-scrollbar">
+      <div className="px-3 pt-2.5 pb-2 border-b border-[#1a2540] flex flex-wrap items-center gap-1 text-[11px]">
         {CATEGORIES.map(cat => (
           <button
             key={cat.id}
             onClick={() => setActiveCategory(cat.id)}
-            className={`px-2.5 py-1 rounded-lg font-medium whitespace-nowrap transition-all ${
+            className={`px-2 py-1 rounded-lg font-medium whitespace-nowrap transition-all ${
               activeCategory === cat.id
                 ? 'bg-purple-600 text-white shadow-sm'
                 : 'bg-[#0f1628] text-slate-400 hover:text-slate-200 hover:bg-[#152038] border border-[#1a2540]'

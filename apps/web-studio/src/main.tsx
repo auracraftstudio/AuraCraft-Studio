@@ -4,10 +4,11 @@ import { inject as injectAnalytics } from '@vercel/analytics';
 import { injectSpeedInsights } from '@vercel/speed-insights';
 import App from './App';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { initGlobalTelemetryListeners } from './utils/telemetry';
 import './index.css';
 
-// Initialize Vercel Analytics and Speed Insights
-// Using production mode to ensure analytics data is sent to Vercel
+// Initialize global error telemetry and Vercel analytics
+initGlobalTelemetryListeners();
 injectAnalytics({ mode: 'production' });
 injectSpeedInsights();
 
