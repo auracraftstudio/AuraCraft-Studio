@@ -1580,6 +1580,12 @@ def _strip_json_fences(raw: str) -> str:
     return cleaned
 
 
+def _ai_err_tag(provider: str, exc: Exception) -> str:
+    if isinstance(exc, httpx.HTTPStatusError):
+        return f"{provider}:HTTP{exc.response.status_code}"
+    return f"{provider}:{type(exc).__name__}"
+
+
 async def _call_auracraft_free_llm(prompt: str) -> tuple[str, str, str]:
     """Call only zero-cost free-tier providers configured for AuraCraft Studio."""
     timeout_s = max(10.0, float(os.getenv("AI_PROVIDER_TIMEOUT_SECONDS", "35")))
@@ -1606,7 +1612,7 @@ async def _call_auracraft_free_llm(prompt: str) -> tuple[str, str, str]:
                     return text, "gemini", gemini_model
         except Exception as exc:
             _record_auracraft_ai_usage("gemini", success=False)
-            errors.append(f"gemini:{type(exc).__name__}")
+            errors.append(_ai_err_tag("gemini", exc))
 
     openrouter_key = os.getenv("OPENROUTER_API_KEY", "").strip()
     if openrouter_key:
@@ -1632,7 +1638,7 @@ async def _call_auracraft_free_llm(prompt: str) -> tuple[str, str, str]:
                         return text, "openrouter", or_model
             except Exception as exc:
                 _record_auracraft_ai_usage("openrouter", success=False)
-                errors.append(f"openrouter:{type(exc).__name__}")
+                errors.append(_ai_err_tag("openrouter", exc))
 
     cf_tok = os.getenv("CLOUDFLARE_API_TOKEN", "").strip()
     cf_acct = os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip()
@@ -1652,7 +1658,7 @@ async def _call_auracraft_free_llm(prompt: str) -> tuple[str, str, str]:
                     return text, "cloudflare", cf_model
         except Exception as exc:
             _record_auracraft_ai_usage("cloudflare", success=False)
-            errors.append(f"cloudflare:{type(exc).__name__}")
+            errors.append(_ai_err_tag("cloudflare", exc))
 
     groq_key = os.getenv("GROQ_API_KEY", "").strip()
     groq_model = os.getenv("GROQ_MODEL", "qwen/qwen3.8-27b").strip()
@@ -1677,7 +1683,23 @@ async def _call_auracraft_free_llm(prompt: str) -> tuple[str, str, str]:
                     return text, "groq", groq_model
         except Exception as exc:
             _record_auracraft_ai_usage("groq", success=False)
-            errors.append(f"groq:{type(exc).__name__}")
+            errors.append(_ai_err_tag("groq", exc))
+
+    try:
+        async with httpx.AsyncClient(timeout=timeout_s) as client:
+            r = await client.post(
+                "https://text.pollinations.ai/openai",
+                headers={"Content-Type": "application/json", "User-Agent": "AuraCraftStudio/1.0"},
+                json={"model": "openai", "messages": [{"role": "user", "content": prompt}]},
+            )
+            r.raise_for_status()
+            text = r.json()["choices"][0]["message"]["content"].strip()
+            if text:
+                _record_auracraft_ai_usage("pollinations", success=True)
+                return text, "pollinations", "pollinations/openai"
+    except Exception as exc:
+        _record_auracraft_ai_usage("pollinations", success=False)
+        errors.append(_ai_err_tag("pollinations", exc))
 
     raise HTTPException(status_code=503, detail=f"No free AI text provider succeeded ({', '.join(errors) or 'unconfigured'})")
 
@@ -1710,7 +1732,7 @@ def get_auracraft_ai_usage():
         },
         "pollinations": {
             "configured": True,
-            "tier": "Pollinations.ai FLUX Free Image",
+            "tier": "Pollinations.ai Free Text + FLUX Image ($0.00)",
             "status": "active",
             "calls_today": calls.get("pollinations", 0),
             "errors_today": errors.get("pollinations", 0),
@@ -1746,7 +1768,7 @@ def get_auracraft_ai_usage():
         "date": day,
         "total_calls_today": sum(calls.values()),
         "active_chains": {
-            "chat": ["gemini", "openrouter", "cloudflare", "groq"],
+            "chat": ["gemini", "openrouter", "cloudflare", "groq", "pollinations"],
             "tts": ["edge_tts"],
             "image": ["pollinations"],
         },
