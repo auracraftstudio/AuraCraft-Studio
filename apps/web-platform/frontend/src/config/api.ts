@@ -14,7 +14,10 @@ export const API_ENDPOINTS = {
   voices:      `${API_BASE_URL}/api/tts/voices`,
   health:      `${API_BASE_URL}/health`,
   characters:  `${API_BASE_URL}/api/characters`,
-  renderPlan:  `${API_BASE_URL}/api/avatar-video/render-plan`,
-  archetypes:  `${API_BASE_URL}/api/characters/archetypes`,
-  telegram:    `${API_BASE_URL}/api/telegram/webhook`,
+  renderPlan:      `${API_BASE_URL}/api/avatar-video/render-plan`,
+  archetypes:      `${API_BASE_URL}/api/characters/archetypes`,
+  telegram:        `${API_BASE_URL}/api/telegram/webhook`,
+  aiUsage:         `${API_BASE_URL}/api/ai/usage`,
+  aiCohost:        `${API_BASE_URL}/api/ai/cohost`,
+  aiGenerateScript:`${API_BASE_URL}/api/ai/generate-script`,
 } as const;

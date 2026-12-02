@@ -195,12 +195,52 @@ export const VideoStudioPage: React.FC = () => {
       if (!res.ok) throw new Error('Backend rejected the render plan (' + res.status + ').');
       const plan = await res.json();
       setGeneratedPlan({ ...localManifest, server_plan: plan });
-    } catch {
-      // Local fallback generation creates high-fidelity client manifest
+    } catch (err) {
       setGeneratedPlan(localManifest);
-      setGenerationError(null);
+      setGenerationError(
+        err instanceof Error
+          ? `${err.message} Local manifest prepared for export.`
+          : 'Backend render-plan endpoint unreachable; local manifest prepared for export.',
+      );
     } finally {
       setIsGeneratingPlan(false);
+    }
+  };
+
+  const [isGeneratingAiScript, setIsGeneratingAiScript] = useState(false);
+
+  const handleGenerateAiScript = async () => {
+    if (isGeneratingAiScript) return;
+    setIsGeneratingAiScript(true);
+    setGenerationError(null);
+    try {
+      const res = await fetch(API_ENDPOINTS.aiGenerateScript, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          character_name: characterName,
+          topic: scenes[0]?.title || 'AuraCraft Virtual Broadcast Intro',
+          language: voiceId.startsWith('my-') ? 'Burmese and English' : 'English',
+          scene_count: Math.max(2, Math.min(5, scenes.length)),
+        }),
+      });
+      if (!res.ok) throw new Error(`AI Script API HTTP ${res.status}`);
+      const data = await res.json();
+      if (Array.isArray(data.scenes) && data.scenes.length) {
+        setScenes(
+          data.scenes.map((sc: { title?: string; script?: string; emotion?: string; camera?: string }) => ({
+            id: createSceneId(),
+            title: sc.title || 'AI Scene',
+            script: sc.script || '',
+            emotion: sc.emotion || 'happy',
+            camera: sc.camera || 'bust',
+          })),
+        );
+      }
+    } catch (err) {
+      setGenerationError(err instanceof Error ? err.message : 'AI script generation unavailable.');
+    } finally {
+      setIsGeneratingAiScript(false);
     }
   };
 
@@ -489,13 +529,24 @@ export const VideoStudioPage: React.FC = () => {
               Storyboard Timeline ({scenes.length} Scenes &bull; ~{totalEstimatedSeconds}s Estimated)
             </h2>
 
-            <button
-              onClick={addScene}
-              className="flex items-center gap-1.5 px-3 py-1.5 bg-purple-600/20 hover:bg-purple-600/30 text-purple-300 border border-purple-500/30 rounded-xl text-xs font-semibold transition-all active:scale-95"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              Add Scene
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void handleGenerateAiScript()}
+                disabled={isGeneratingAiScript}
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-cyan-600/20 hover:bg-cyan-600/30 text-cyan-200 border border-cyan-500/30 rounded-xl text-xs font-semibold transition-all active:scale-95 disabled:opacity-50"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                {isGeneratingAiScript ? 'Writing Script…' : 'AI Generate Script'}
+              </button>
+              <button
+                onClick={addScene}
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-purple-600/20 hover:bg-purple-600/30 text-purple-300 border border-purple-500/30 rounded-xl text-xs font-semibold transition-all active:scale-95"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Add Scene
+              </button>
+            </div>
           </div>
 
           <div className="space-y-3">

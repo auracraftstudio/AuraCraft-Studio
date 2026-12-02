@@ -348,25 +348,67 @@ export const PhotoAvatarPage: React.FC = () => {
     setStatusMsg('AI avatar generating...');
 
     const encoded = encodeURIComponent(fullPrompt);
-    const neg = encodeURIComponent(promptNegative);
     const seed = Math.floor(Math.random() * 999999);
-    const url = `https://image.pollinations.ai/prompt/${encoded}?width=512&height=680&negative=${neg}&seed=${seed}&nologo=true&enhance=true`;
+    const primaryUrl = `https://gen.pollinations.ai/image/${encoded}?width=512&height=680&model=flux&seed=${seed}&nologo=true`;
+    const fallbackUrl = `https://image.pollinations.ai/prompt/${encoded}?width=512&height=680&seed=${seed}&nologo=true&enhance=true`;
+
+    const applyProceduralPortrait = () => {
+      const c = document.createElement('canvas');
+      c.width = 512;
+      c.height = 680;
+      const g = c.getContext('2d');
+      if (g) {
+        const grad = g.createLinearGradient(0, 0, 512, 680);
+        grad.addColorStop(0, '#1e1b4b');
+        grad.addColorStop(0.5, '#3b0764');
+        grad.addColorStop(1, '#090d16');
+        g.fillStyle = grad;
+        g.fillRect(0, 0, 512, 680);
+        g.fillStyle = 'rgba(168,85,247,0.35)';
+        g.beginPath();
+        g.arc(256, 230, 88, 0, Math.PI * 2);
+        g.fill();
+        g.beginPath();
+        g.ellipse(256, 480, 145, 160, 0, 0, Math.PI * 2);
+        g.fill();
+        g.fillStyle = '#e2e8f0';
+        g.font = 'bold 20px sans-serif';
+        g.textAlign = 'center';
+        g.fillText('Studio Canvas Portrait', 256, 610);
+      }
+      const dataUrl = c.toDataURL('image/png');
+      const fallbackImg = new window.Image();
+      fallbackImg.onload = () => {
+        imgRef.current = fallbackImg;
+        setGeneratedImgUrl(dataUrl);
+        setGeneratedPhotoUrl(dataUrl);
+      };
+      fallbackImg.src = dataUrl;
+    };
 
     try {
       const img = new window.Image();
       img.crossOrigin = 'anonymous';
+      let retriedLegacy = false;
       img.onload = () => {
         imgRef.current = img;
-        setGeneratedImgUrl(url);
+        const activeSrc = img.src;
+        setGeneratedImgUrl(activeSrc);
         setIsPromptLoading(false);
         setStatusMsg('Avatar generated. Click Generate & Speak.');
-        setGeneratedPhotoUrl(url);
+        setGeneratedPhotoUrl(activeSrc);
       };
       img.onerror = () => {
+        if (!retriedLegacy) {
+          retriedLegacy = true;
+          img.src = fallbackUrl;
+          return;
+        }
         setIsPromptLoading(false);
-        setStatusMsg('Generation failed, please retry');
+        applyProceduralPortrait();
+        setStatusMsg('Pollinations host unreachable; loaded local studio canvas portrait for lip-sync.');
       };
-      img.src = url;
+      img.src = primaryUrl;
     } catch {
       setIsPromptLoading(false);
       setStatusMsg('Error encountered');

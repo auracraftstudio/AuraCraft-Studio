@@ -1117,8 +1117,10 @@ async def synthesize_speech(payload: SynthesizeRequest, request: Request, _: Non
                 audio_stream.write(chunk["data"])
         audio_bytes = audio_stream.getvalue()
         if not audio_bytes:
+            _record_auracraft_ai_usage("edge_tts", success=False)
             raise HTTPException(status_code=502, detail="TTS synthesis failed")
-            
+
+        _record_auracraft_ai_usage("edge_tts", success=True)
         return Response(
             content=audio_bytes,
             media_type="audio/mpeg",
@@ -1131,6 +1133,7 @@ async def synthesize_speech(payload: SynthesizeRequest, request: Request, _: Non
     except HTTPException:
         raise
     except Exception:
+        _record_auracraft_ai_usage("edge_tts", success=False)
         logger.exception("TTS synthesis failed")
         raise HTTPException(status_code=500, detail="TTS synthesis failed")
 
@@ -1527,6 +1530,296 @@ def download_all_persona_packs(_: None = Depends(require_auth)):
         media_type="application/json",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'}
     )
+
+
+# ---------------------------------------------------------------------------
+# Free-Tier AI Usage Telemetry & Co-Host / Script Endpoints (100% Zero Cost)
+# ---------------------------------------------------------------------------
+
+_auracraft_ai_lock = threading.Lock()
+_auracraft_ai_date = datetime.now(UTC).date().isoformat()
+_auracraft_ai_calls: dict[str, int] = defaultdict(int)
+_auracraft_ai_errors: dict[str, int] = defaultdict(int)
+_auracraft_ai_last_used: dict[str, str] = {}
+
+
+def _record_auracraft_ai_usage(provider: str, *, success: bool = True) -> None:
+    global _auracraft_ai_date
+    today = datetime.now(UTC).date().isoformat()
+    now_iso = datetime.now(UTC).isoformat()
+    with _auracraft_ai_lock:
+        if today != _auracraft_ai_date:
+            _auracraft_ai_date = today
+            _auracraft_ai_calls.clear()
+            _auracraft_ai_errors.clear()
+        _auracraft_ai_calls[provider] += 1
+        _auracraft_ai_last_used[provider] = now_iso
+        if not success:
+            _auracraft_ai_errors[provider] += 1
+
+
+class CoHostRequest(BaseModel):
+    question: str = Field(..., min_length=1, max_length=1200)
+    character_name: str = Field(default="Aura-01", max_length=120)
+    persona: str | None = Field(default=None, max_length=400)
+
+
+class GenerateScriptRequest(BaseModel):
+    character_name: str = Field(default="Nilar", max_length=120)
+    topic: str = Field(default="Virtual Persona Broadcast Intro", max_length=300)
+    language: str = Field(default="Burmese and English", max_length=80)
+    scene_count: int = Field(default=3, ge=1, le=8)
+
+
+def _strip_json_fences(raw: str) -> str:
+    cleaned = raw.strip()
+    if cleaned.startswith("```"):
+        cleaned = re.sub(r"^```(?:json)?", "", cleaned).strip()
+        if cleaned.endswith("```"):
+            cleaned = cleaned[:-3].strip()
+    return cleaned
+
+
+async def _call_auracraft_free_llm(prompt: str) -> tuple[str, str, str]:
+    """Call only zero-cost free-tier providers configured for AuraCraft Studio."""
+    timeout_s = max(10.0, float(os.getenv("AI_PROVIDER_TIMEOUT_SECONDS", "35")))
+    errors: list[str] = []
+
+    gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
+    gemini_model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
+    if gemini_key:
+        try:
+            async with httpx.AsyncClient(timeout=timeout_s) as client:
+                r = await client.post(
+                    f"https://generativelanguage.googleapis.com/v1beta/models/{gemini_model}:generateContent",
+                    headers={
+                        "x-goog-api-key": gemini_key,
+                        "Content-Type": "application/json",
+                        "User-Agent": "AuraCraftStudio/1.0",
+                    },
+                    json={"contents": [{"parts": [{"text": prompt}]}]},
+                )
+                r.raise_for_status()
+                text = r.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
+                if text:
+                    _record_auracraft_ai_usage("gemini", success=True)
+                    return text, "gemini", gemini_model
+        except Exception as exc:
+            _record_auracraft_ai_usage("gemini", success=False)
+            errors.append(f"gemini:{type(exc).__name__}")
+
+    openrouter_key = os.getenv("OPENROUTER_API_KEY", "").strip()
+    if openrouter_key:
+        models_raw = os.getenv("OPENROUTER_MODELS", "nvidia/nemotron-3-ultra-550b-a55b:free,google/gemma-4-31b-it:free")
+        candidates = [m.strip() for m in models_raw.split(",") if m.strip().endswith(":free") or m.strip() == "openrouter/free"]
+        candidates = candidates or ["nvidia/nemotron-3-ultra-550b-a55b:free", "google/gemma-4-31b-it:free"]
+        for or_model in candidates:
+            try:
+                async with httpx.AsyncClient(timeout=timeout_s) as client:
+                    r = await client.post(
+                        "https://openrouter.ai/api/v1/chat/completions",
+                        headers={
+                            "Authorization": f"Bearer {openrouter_key}",
+                            "Content-Type": "application/json",
+                            "User-Agent": "AuraCraftStudio/1.0",
+                        },
+                        json={"model": or_model, "messages": [{"role": "user", "content": prompt}]},
+                    )
+                    r.raise_for_status()
+                    text = r.json()["choices"][0]["message"]["content"].strip()
+                    if text:
+                        _record_auracraft_ai_usage("openrouter", success=True)
+                        return text, "openrouter", or_model
+            except Exception as exc:
+                _record_auracraft_ai_usage("openrouter", success=False)
+                errors.append(f"openrouter:{type(exc).__name__}")
+
+    cf_tok = os.getenv("CLOUDFLARE_API_TOKEN", "").strip()
+    cf_acct = os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip()
+    cf_model = os.getenv("CLOUDFLARE_AI_MODEL", "@cf/meta/llama-3.1-8b-instruct").strip()
+    if cf_tok and cf_acct:
+        try:
+            async with httpx.AsyncClient(timeout=timeout_s) as client:
+                r = await client.post(
+                    f"https://api.cloudflare.com/client/v4/accounts/{cf_acct}/ai/run/{cf_model}",
+                    headers={"Authorization": f"Bearer {cf_tok}", "Content-Type": "application/json"},
+                    json={"messages": [{"role": "user", "content": prompt}]},
+                )
+                r.raise_for_status()
+                text = (r.json().get("result") or {}).get("response", "").strip()
+                if text:
+                    _record_auracraft_ai_usage("cloudflare", success=True)
+                    return text, "cloudflare", cf_model
+        except Exception as exc:
+            _record_auracraft_ai_usage("cloudflare", success=False)
+            errors.append(f"cloudflare:{type(exc).__name__}")
+
+    groq_key = os.getenv("GROQ_API_KEY", "").strip()
+    groq_model = os.getenv("GROQ_MODEL", "qwen/qwen3.8-27b").strip()
+    if groq_model == "llama-3.3-70b-versatile":
+        groq_model = "qwen/qwen3.8-27b"
+    if groq_key:
+        try:
+            async with httpx.AsyncClient(timeout=timeout_s) as client:
+                r = await client.post(
+                    "https://api.groq.com/openai/v1/chat/completions",
+                    headers={
+                        "Authorization": f"Bearer {groq_key}",
+                        "Content-Type": "application/json",
+                        "User-Agent": "AuraCraftStudio/1.0",
+                    },
+                    json={"model": groq_model, "messages": [{"role": "user", "content": prompt}]},
+                )
+                r.raise_for_status()
+                text = r.json()["choices"][0]["message"]["content"].strip()
+                if text:
+                    _record_auracraft_ai_usage("groq", success=True)
+                    return text, "groq", groq_model
+        except Exception as exc:
+            _record_auracraft_ai_usage("groq", success=False)
+            errors.append(f"groq:{type(exc).__name__}")
+
+    raise HTTPException(status_code=503, detail=f"No free AI text provider succeeded ({', '.join(errors) or 'unconfigured'})")
+
+
+@app.get("/api/ai/usage")
+def get_auracraft_ai_usage():
+    """Return redacted free-tier AI, Edge-TTS, and Pollinations status and call counts."""
+    with _auracraft_ai_lock:
+        calls = dict(_auracraft_ai_calls)
+        errors = dict(_auracraft_ai_errors)
+        last_used = dict(_auracraft_ai_last_used)
+        day = _auracraft_ai_date
+
+    providers = {
+        "gemini": {
+            "configured": bool(os.getenv("GEMINI_API_KEY", "").strip()),
+            "tier": "Google Gemini Free Tier (gemini-2.5-flash)",
+            "status": "active" if os.getenv("GEMINI_API_KEY", "").strip() else "unconfigured",
+            "calls_today": calls.get("gemini", 0),
+            "errors_today": errors.get("gemini", 0),
+            "last_used": last_used.get("gemini"),
+        },
+        "edge_tts": {
+            "configured": True,
+            "tier": "Microsoft Edge-TTS Neural ($0.00)",
+            "status": "active",
+            "calls_today": calls.get("edge_tts", 0),
+            "errors_today": errors.get("edge_tts", 0),
+            "last_used": last_used.get("edge_tts"),
+        },
+        "pollinations": {
+            "configured": True,
+            "tier": "Pollinations.ai FLUX Free Image",
+            "status": "active",
+            "calls_today": calls.get("pollinations", 0),
+            "errors_today": errors.get("pollinations", 0),
+            "last_used": last_used.get("pollinations"),
+        },
+        "openrouter": {
+            "configured": bool(os.getenv("OPENROUTER_API_KEY", "").strip()),
+            "tier": "OpenRouter (:free Tier)",
+            "status": "active" if os.getenv("OPENROUTER_API_KEY", "").strip() else "unconfigured",
+            "calls_today": calls.get("openrouter", 0),
+            "errors_today": errors.get("openrouter", 0),
+            "last_used": last_used.get("openrouter"),
+        },
+        "cloudflare": {
+            "configured": bool(os.getenv("CLOUDFLARE_API_TOKEN", "").strip() and os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip()),
+            "tier": "Cloudflare Workers AI Free Tier",
+            "status": "active" if (os.getenv("CLOUDFLARE_API_TOKEN", "").strip() and os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip()) else "unconfigured",
+            "calls_today": calls.get("cloudflare", 0),
+            "errors_today": errors.get("cloudflare", 0),
+            "last_used": last_used.get("cloudflare"),
+        },
+        "groq": {
+            "configured": bool(os.getenv("GROQ_API_KEY", "").strip()),
+            "tier": "Groq LPU Free Tier",
+            "status": "active" if os.getenv("GROQ_API_KEY", "").strip() else "unconfigured",
+            "calls_today": calls.get("groq", 0),
+            "errors_today": errors.get("groq", 0),
+            "last_used": last_used.get("groq"),
+        },
+    }
+    return {
+        "project": "AuraCraft Studio",
+        "date": day,
+        "total_calls_today": sum(calls.values()),
+        "active_chains": {
+            "chat": ["gemini", "openrouter", "cloudflare", "groq"],
+            "tts": ["edge_tts"],
+            "image": ["pollinations"],
+        },
+        "providers": providers,
+    }
+
+
+@app.post("/api/ai/cohost")
+async def generate_cohost_reply(payload: CoHostRequest, _: None = Depends(require_auth)):
+    """Generate a live persona co-host reply and avatar expression via free-tier AI."""
+    prompt = (
+        f"You are {payload.character_name}, an interactive 3D livestream avatar co-host in AuraCraft Studio. "
+        f"{('Persona: ' + payload.persona) if payload.persona else ''}\n"
+        f"Respond concisely (1-2 natural sentences) in the audience's language.\n"
+        f'Return ONLY JSON: {{"response": "...", "expression": "happy|neutral|surprised|smirk|focused", "gesture": "wave|nod|think|point|cheer"}}\n\n'
+        f"Audience message: {payload.question}"
+    )
+    raw, provider, model = await _call_auracraft_free_llm(prompt)
+    parsed: dict[str, Any] = {}
+    try:
+        parsed = json.loads(_strip_json_fences(raw))
+    except json.JSONDecodeError:
+        parsed = {"response": raw[:400], "expression": "happy", "gesture": "wave"}
+
+    expr = str(parsed.get("expression", "happy")).lower()
+    if expr not in {"neutral", "happy", "surprised", "smirk", "wink", "focused"}:
+        expr = "happy"
+    gest = str(parsed.get("gesture", "wave")).lower()
+    if gest not in {"idle", "wave", "nod", "think", "shrug", "point", "cheer"}:
+        gest = "wave"
+    return {
+        "response": str(parsed.get("response") or raw[:400]),
+        "expression": expr,
+        "gesture": gest,
+        "provider": provider,
+        "model": model,
+    }
+
+
+@app.post("/api/ai/generate-script")
+async def generate_video_script(payload: GenerateScriptRequest, _: None = Depends(require_auth)):
+    """Generate multi-scene avatar video scripts via free-tier AI."""
+    prompt = (
+        f"Create a {payload.scene_count}-scene short video storyboard script for virtual avatar '{payload.character_name}'.\n"
+        f"Topic: {payload.topic}\nLanguage: {payload.language}\n"
+        f'Return ONLY valid JSON: {{"scenes": [{{"title": "...", "script": "spoken dialogue...", "emotion": "neutral|happy|angry|sad|surprised", "camera": "bust|face|full"}}]}}'
+    )
+    raw, provider, model = await _call_auracraft_free_llm(prompt)
+    scenes: list[dict[str, str]] = []
+    try:
+        parsed = json.loads(_strip_json_fences(raw))
+        raw_scenes = parsed.get("scenes") if isinstance(parsed, dict) else []
+        for idx, item in enumerate(raw_scenes[: payload.scene_count], start=1):
+            if not isinstance(item, dict):
+                continue
+            emo = str(item.get("emotion", "happy")).lower()
+            cam = str(item.get("camera", "bust")).lower()
+            scenes.append({
+                "title": str(item.get("title") or f"Scene {idx}"),
+                "script": str(item.get("script") or ""),
+                "emotion": emo if emo in {"neutral", "happy", "angry", "sad", "surprised"} else "happy",
+                "camera": cam if cam in {"bust", "face", "full"} else "bust",
+            })
+    except json.JSONDecodeError:
+        pass
+    if not scenes:
+        scenes = [{
+            "title": f"Scene 1: {payload.topic[:40]}",
+            "script": raw[:500],
+            "emotion": "happy",
+            "camera": "bust",
+        }]
+    return {"scenes": scenes, "provider": provider, "model": model}
 
 
 if __name__ == "__main__":

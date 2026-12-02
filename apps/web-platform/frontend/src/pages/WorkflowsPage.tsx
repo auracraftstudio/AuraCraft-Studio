@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import { API_BASE_URL, API_ENDPOINTS } from '../config/api';
 import { 
   Play, RotateCcw, CheckCircle2, SkipForward, AlertTriangle, 
   UserCircle2, Mic, SmilePlus, Sliders, MonitorPlay, Video, Download,
@@ -33,7 +34,7 @@ const INITIAL_NODES: PipelineNode[] = [
     id: 'voice_synthesis',
     number: 2,
     title: 'Voice Synthesis',
-    subtitle: 'Azure Neural TTS Stream',
+    subtitle: 'Edge Neural TTS (Free)',
     icon: Mic,
     enabled: true,
     status: 'idle',
@@ -109,6 +110,38 @@ export function WorkflowsPage() {
   const [nodes, setNodes] = useState<PipelineNode[]>(INITIAL_NODES);
   const [isRunning, setIsRunning] = useState(false);
   const [selectedNodeId, setSelectedNodeId] = useState<string>('char_loader');
+  const [backendStatus, setBackendStatus] = useState<'checking' | 'online' | 'offline'>('checking');
+  const [aiEngineLabel, setAiEngineLabel] = useState<string>('Edge TTS + Free AI');
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const [readyRes, usageRes] = await Promise.all([
+          fetch(`${API_BASE_URL}/ready`),
+          fetch(API_ENDPOINTS.aiUsage),
+        ]);
+        if (!active) return;
+        if (readyRes.ok) {
+          setBackendStatus('online');
+        } else {
+          setBackendStatus('offline');
+        }
+        if (usageRes.ok) {
+          const data = await usageRes.json();
+          const providers = Array.isArray(data?.active_chain)
+            ? data.active_chain.join(' -> ')
+            : 'edge_tts';
+          setAiEngineLabel(providers);
+        }
+      } catch {
+        if (active) setBackendStatus('offline');
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
   const [logs, setLogs] = useState<LogEntry[]>([
     { id: '1', time: '12:00:00', type: 'info', message: 'AuraCraft Pipeline engine initialized. 7 nodes registered.' },
     { id: '2', time: '12:00:01', type: 'bypass', message: 'Node 5 (OBS Virtual Cam) is currently DISABLED — traffic will auto-bypass.' }
@@ -233,7 +266,11 @@ export function WorkflowsPage() {
             <div className="flex items-center gap-2">
               <h1 className="text-sm font-bold text-slate-100">Live Persona Production Pipeline</h1>
               <span className="text-[10px] px-2 py-0.5 rounded-full bg-purple-500/15 border border-purple-500/30 text-purple-300 font-semibold">
-                Static Engine
+                {backendStatus === 'online'
+                  ? 'Live Free Pipeline'
+                  : backendStatus === 'offline'
+                    ? 'Local Fallback Mode'
+                    : 'Checking Engine...'}
               </span>
             </div>
             <p className="text-[11px] text-slate-400">
@@ -497,8 +534,8 @@ export function WorkflowsPage() {
 
           <div className="p-3 border-t border-[#1a2540] bg-[#0A0F1E]/60 text-[10px] text-slate-400 flex items-center justify-between">
             <span className="flex items-center gap-1.5">
-              <Activity className="w-3 h-3 text-emerald-400" />
-              Engine Status: Idle
+              <Activity className={`w-3 h-3 ${backendStatus === 'online' ? 'text-emerald-400' : 'text-amber-400'}`} />
+              Engine: {isRunning ? 'Executing' : backendStatus === 'online' ? `Ready (${aiEngineLabel})` : backendStatus === 'offline' ? 'Local Standby' : 'Probing'}
             </span>
             <button
               onClick={() => setLogs([])}

@@ -10,6 +10,8 @@ import {
   type AudioMotionSignal,
   type CoHostInteraction
 } from './broadcastUtils';
+import { API_ENDPOINTS } from '../config/api';
+import { recordApiRequest, recordTelemetryError } from '../utils/telemetry';
 import { 
   Tv, Copy, Check, Monitor, Sparkles, Sliders, 
   Radio, ShieldCheck, Wifi, Eye, Activity, Camera,
@@ -107,12 +109,51 @@ export const BroadcastPage: React.FC = () => {
     return () => clearInterval(interval);
   }, [isTrackingActive]);
 
+  const [chatSending, setChatSending] = useState(false);
+
+  const sendCoHostPrompt = async (promptText: string) => {
+    const clean = promptText.trim();
+    if (!clean || chatSending) return;
+    setChatSending(true);
+    setChatInput('');
+    try {
+      const res = await fetch(API_ENDPOINTS.aiCohost, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ question: clean, character_name: 'Aura-01' }),
+      });
+      recordApiRequest('gemini-cohost');
+      if (!res.ok) throw new Error(`Co-host HTTP ${res.status}`);
+      const data = await res.json();
+      setChatHistory((prev) => [
+        ...prev,
+        {
+          id: `cohost_${Date.now()}`,
+          sender: 'Chat Audience',
+          question: clean,
+          response: data.response || 'Ready on stage!',
+          expression: (data.expression || 'happy') as AvatarExpression,
+          gesture: (data.gesture || 'wave') as AvatarGesture,
+          timestamp: new Date().toLocaleTimeString(),
+        },
+      ]);
+    } catch (err) {
+      recordTelemetryError(
+        err instanceof Error ? err.message : 'AI Co-Host fallback',
+        'BroadcastPage.tsx',
+        '',
+        'warning',
+      );
+      const fallback = generateCoHostReply(clean, 'Aura-01 (Offline Fallback)');
+      setChatHistory((prev) => [...prev, fallback]);
+    } finally {
+      setChatSending(false);
+    }
+  };
+
   const handleSendChat = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    if (!chatInput.trim()) return;
-    const newReply = generateCoHostReply(chatInput.trim(), 'Aura-01');
-    setChatHistory((prev) => [...prev, newReply]);
-    setChatInput('');
+    void sendCoHostPrompt(chatInput);
   };
 
   return (
@@ -539,11 +580,10 @@ export const BroadcastPage: React.FC = () => {
               ].map((preset) => (
                 <button
                   key={preset}
-                  onClick={() => {
-                    const reply = generateCoHostReply(preset, 'Aura-01');
-                    setChatHistory((prev) => [...prev, reply]);
-                  }}
-                  className="px-2.5 py-1 text-[11px] bg-[#050A14] hover:bg-purple-950/50 border border-[#1A2540] hover:border-purple-500/40 rounded-lg text-slate-300 whitespace-nowrap transition-all"
+                  type="button"
+                  disabled={chatSending}
+                  onClick={() => void sendCoHostPrompt(preset)}
+                  className="px-2.5 py-1 text-[11px] bg-[#050A14] hover:bg-purple-950/50 border border-[#1A2540] hover:border-purple-500/40 rounded-lg text-slate-300 whitespace-nowrap transition-all disabled:opacity-50"
                 >
                   {preset}
                 </button>
@@ -582,12 +622,12 @@ export const BroadcastPage: React.FC = () => {
                 <span className="font-bold text-white text-sm">Aura-01 (Cyber Ninja)</span>
               </div>
               <div>
-                <span className="text-[10px] text-slate-400 font-semibold uppercase block mb-1">Voice Persona</span>
-                <span className="text-slate-300">Japanese Anime Heroine (Kokoro TTS / Whisper)</span>
+                <span className="text-[10px] text-slate-400 font-semibold uppercase block mb-1">Voice &amp; AI Engine</span>
+                <span className="text-slate-300">Edge-TTS Neural + Free Gemini 2.5 Flash</span>
               </div>
               <div>
-                <span className="text-[10px] text-slate-400 font-semibold uppercase block mb-1">Response Latency</span>
-                <span className="text-emerald-400 font-mono font-semibold">Instant Local (65 ms)</span>
+                <span className="text-[10px] text-slate-400 font-semibold uppercase block mb-1">Cost Mode</span>
+                <span className="text-emerald-400 font-mono font-semibold">$0.00 Free Tier (with Offline Fallback)</span>
               </div>
             </div>
 

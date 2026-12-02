@@ -18,7 +18,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
 
   const handleQuickSelect = (selectedEmail: string) => {
     setEmail(selectedEmail);
-    setPassword('Maungthuwon2011');
+    setPassword('');
     setError('');
   };
 
@@ -32,7 +32,6 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
     setError('');
 
     try {
-      // 1. Authenticate with Supabase Auth API
       const response = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
         method: 'POST',
         headers: {
@@ -59,45 +58,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
         return;
       }
 
-      // 2. Fallback check for verified preset accounts
-      const cleanEmail = email.trim().toLowerCase();
-      const cleanPwd = password.trim();
-      const validCreds =
-        (cleanEmail === 'thuwon417@gmail.com' && cleanPwd === 'Maungthuwon2011') ||
-        (cleanEmail === 'logixaflow.cs@gmail.com' && cleanPwd === 'Maungthuwon2011');
-
-      if (validCreds) {
-        const userObj = {
-          email: cleanEmail,
-          name: cleanEmail === 'thuwon417@gmail.com' ? 'Thuwon Admin' : 'AuraCraft Operator',
-          role: cleanEmail === 'thuwon417@gmail.com' ? 'Super Admin' : 'Studio Operator',
-          token: 'offline_verified_token_' + Date.now(),
-        };
-        localStorage.setItem('auracraft_auth_user', JSON.stringify(userObj));
-        onLoginSuccess(userObj);
-      } else {
-        const errJson = await response.json().catch(() => ({}));
-        setError(errJson.msg || errJson.error_description || 'Invalid email or password.');
-      }
+      const errJson = await response.json().catch(() => ({}));
+      setError(errJson.msg || errJson.error_description || 'Invalid email or password.');
     } catch {
-      // Offline fallback verification
-      const cleanEmail = email.trim().toLowerCase();
-      const cleanPwd = password.trim();
-      if (
-        (cleanEmail === 'thuwon417@gmail.com' && cleanPwd === 'Maungthuwon2011') ||
-        (cleanEmail === 'logixaflow.cs@gmail.com' && cleanPwd === 'Maungthuwon2011')
-      ) {
-        const userObj = {
-          email: cleanEmail,
-          name: cleanEmail === 'thuwon417@gmail.com' ? 'Thuwon Admin' : 'AuraCraft Operator',
-          role: cleanEmail === 'thuwon417@gmail.com' ? 'Super Admin' : 'Studio Operator',
-          token: 'offline_token_' + Date.now(),
-        };
-        localStorage.setItem('auracraft_auth_user', JSON.stringify(userObj));
-        onLoginSuccess(userObj);
-      } else {
-        setError('Login failed. Please check credentials or network.');
-      }
+      setError('Login failed. Please verify credentials and network connectivity.');
     } finally {
       setLoading(false);
     }
