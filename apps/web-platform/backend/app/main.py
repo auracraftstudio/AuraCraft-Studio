@@ -1573,10 +1573,19 @@ class GenerateScriptRequest(BaseModel):
 
 def _strip_json_fences(raw: str) -> str:
     cleaned = raw.strip()
-    if cleaned.startswith("```"):
-        cleaned = re.sub(r"^```(?:json)?", "", cleaned).strip()
-        if cleaned.endswith("```"):
-            cleaned = cleaned[:-3].strip()
+    if "```" in cleaned:
+        m = re.search(r"```(?:json)?\s*([\s\S]*?)```", cleaned)
+        if m:
+            cleaned = m.group(1).strip()
+        else:
+            cleaned = re.sub(r"^```(?:json)?", "", cleaned).strip()
+            if cleaned.endswith("```"):
+                cleaned = cleaned[:-3].strip()
+    if not cleaned.startswith("{"):
+        start = cleaned.find("{")
+        end = cleaned.rfind("}")
+        if start != -1 and end > start:
+            cleaned = cleaned[start : end + 1]
     return cleaned
 
 
@@ -1652,7 +1661,11 @@ async def _call_auracraft_free_llm(prompt: str) -> tuple[str, str, str]:
                     json={"messages": [{"role": "user", "content": prompt}]},
                 )
                 r.raise_for_status()
-                text = (r.json().get("result") or {}).get("response", "").strip()
+                raw_resp = (r.json().get("result") or {}).get("response")
+                if isinstance(raw_resp, (dict, list)):
+                    text = json.dumps(raw_resp, ensure_ascii=False)
+                else:
+                    text = str(raw_resp or "").strip()
                 if text:
                     _record_auracraft_ai_usage("cloudflare", success=True)
                     return text, "cloudflare", cf_model

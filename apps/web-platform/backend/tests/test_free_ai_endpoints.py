@@ -76,7 +76,7 @@ def test_auracraft_cohost_falls_back_to_cloudflare_and_pollinations(monkeypatch)
         resp = MagicMock()
         resp.raise_for_status = MagicMock()
         if "api.cloudflare.com" in url:
-            resp.json = MagicMock(return_value={"result": {"response": '{"response": "Cloudflare ready!", "expression": "neutral", "gesture": "nod"}'}})
+            resp.json = MagicMock(return_value={"result": {"response": {"response": "Cloudflare ready!", "expression": "neutral", "gesture": "nod"}}})
         else:
             resp.json = MagicMock(return_value={"choices": [{"message": {"content": '{"response": "Pollinations ready!", "expression": "happy", "gesture": "wave"}'}}]})
         return resp
