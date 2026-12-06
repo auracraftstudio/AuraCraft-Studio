@@ -1564,6 +1564,11 @@ class CoHostRequest(BaseModel):
     persona: str | None = Field(default=None, max_length=400)
 
 
+class CoHostTeachRequest(BaseModel):
+    character_name: str = Field(default="Aura-01", min_length=1, max_length=120)
+    text: str = Field(..., min_length=1, max_length=600)
+
+
 class GenerateScriptRequest(BaseModel):
     character_name: str = Field(default="Nilar", max_length=120)
     topic: str = Field(default="Virtual Persona Broadcast Intro", max_length=300)
@@ -1789,12 +1794,116 @@ def get_auracraft_ai_usage():
     }
 
 
+_TEACH_COHOST_RE = re.compile(
+    r"^(?:/teach|remember(?:\s+that)?|မှတ်ထားပါ|မှတ်ထား)\s*[:：\-]?\s*",
+    re.IGNORECASE,
+)
+_COHOST_MEMORY_MAX = 8
+
+
+def _cohost_memory_key(character_name: str) -> str:
+    slug = re.sub(r"[^a-z0-9_-]+", "_", (character_name or "aura-01").lower()).strip("_") or "default"
+    return f"cohost_memory:{slug[:64]}"
+
+
+def _cohost_memory_file() -> Path:
+    return DATA_DIR / "cohost_memories.json"
+
+
+def _load_cohost_memories(character_name: str) -> list[dict[str, str]]:
+    key = _cohost_memory_key(character_name)
+    if database_enabled():
+        try:
+            found, raw = read_state(key)
+            if found and isinstance(raw, list):
+                return [item for item in raw if isinstance(item, dict) and item.get("text")][-_COHOST_MEMORY_MAX:]
+        except Exception:
+            return []
+        return []
+    path = _cohost_memory_file()
+    if not path.exists():
+        return []
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        entries = data.get(key, []) if isinstance(data, dict) else []
+        return [item for item in entries if isinstance(item, dict) and item.get("text")][-_COHOST_MEMORY_MAX:]
+    except Exception:
+        return []
+
+
+def _append_cohost_memory(character_name: str, raw_text: str) -> dict[str, str]:
+    cleaned = _TEACH_COHOST_RE.sub("", (raw_text or "").strip(), count=1).strip() or (raw_text or "").strip()
+    cleaned = cleaned[:500]
+    key = _cohost_memory_key(character_name)
+    existing = _load_cohost_memories(character_name)
+    deduped = [m for m in existing if str(m.get("text", "")).strip().lower() != cleaned.lower()]
+    entry = {"text": cleaned, "created_at": datetime.now(UTC).isoformat()}
+    updated = (deduped + [entry])[-_COHOST_MEMORY_MAX:]
+    if database_enabled():
+        write_state(key, updated)
+    else:
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        path = _cohost_memory_file()
+        with FileLock(str(path) + ".lock"):
+            store_obj: dict[str, Any] = {}
+            if path.exists():
+                try:
+                    loaded = json.loads(path.read_text(encoding="utf-8"))
+                    if isinstance(loaded, dict):
+                        store_obj = loaded
+                except Exception:
+                    store_obj = {}
+            store_obj[key] = updated
+            path.write_text(json.dumps(store_obj, ensure_ascii=False, indent=2), encoding="utf-8")
+    return entry
+
+
+def _format_cohost_memory_prefix(character_name: str, max_chars: int = 1000) -> str:
+    entries = _load_cohost_memories(character_name)
+    if not entries:
+        return ""
+    lines = [f"[Creator Memory for {character_name}]"]
+    for item in entries:
+        lines.append(f"- {item['text']}")
+    return "\n".join(lines)[:max_chars] + "\n"
+
+
+@app.get("/api/ai/cohost/memory")
+async def get_cohost_memories(character_name: str = Query(default="Aura-01", max_length=120)):
+    entries = _load_cohost_memories(character_name)
+    return {"character_name": character_name, "memories": entries, "total": len(entries)}
+
+
+@app.post("/api/ai/cohost/teach", status_code=201)
+async def teach_cohost_memory(payload: CoHostTeachRequest, _: None = Depends(require_auth)):
+    saved = _append_cohost_memory(payload.character_name, payload.text)
+    return {
+        "saved": True,
+        "character_name": payload.character_name,
+        "memory": saved,
+        "message": f"Remembered for {payload.character_name}: {saved['text']}",
+    }
+
+
 @app.post("/api/ai/cohost")
 async def generate_cohost_reply(payload: CoHostRequest, _: None = Depends(require_auth)):
     """Generate a live persona co-host reply and avatar expression via free-tier AI."""
+    if _TEACH_COHOST_RE.match(payload.question.strip()):
+        saved = _append_cohost_memory(payload.character_name, payload.question)
+        return {
+            "response": f"Got it — saved permanently for {payload.character_name}: {saved['text']}",
+            "expression": "happy",
+            "gesture": "nod",
+            "provider": "brain-teach",
+            "model": "brain-teach",
+            "taught": True,
+        }
+
+    memory_prefix = _format_cohost_memory_prefix(payload.character_name, max_chars=1000)
     prompt = (
         f"You are {payload.character_name}, an interactive 3D livestream avatar co-host in AuraCraft Studio. "
-        f"{('Persona: ' + payload.persona) if payload.persona else ''}\n"
+        f"{('Persona: ' + payload.persona + '\n') if payload.persona else ''}"
+        f"{memory_prefix}"
         f"Respond concisely (1-2 natural sentences) in the audience's language.\n"
         f'Return ONLY JSON: {{"response": "...", "expression": "happy|neutral|surprised|smirk|focused", "gesture": "wave|nod|think|point|cheer"}}\n\n'
         f"Audience message: {payload.question}"
@@ -1824,7 +1933,9 @@ async def generate_cohost_reply(payload: CoHostRequest, _: None = Depends(requir
 @app.post("/api/ai/generate-script")
 async def generate_video_script(payload: GenerateScriptRequest, _: None = Depends(require_auth)):
     """Generate multi-scene avatar video scripts via free-tier AI."""
+    memory_prefix = _format_cohost_memory_prefix(payload.character_name, max_chars=800)
     prompt = (
+        f"{memory_prefix}"
         f"Create a {payload.scene_count}-scene short video storyboard script for virtual avatar '{payload.character_name}'.\n"
         f"Topic: {payload.topic}\nLanguage: {payload.language}\n"
         f'Return ONLY valid JSON: {{"scenes": [{{"title": "...", "script": "spoken dialogue...", "emotion": "neutral|happy|angry|sad|surprised", "camera": "bust|face|full"}}]}}'

@@ -93,3 +93,53 @@ def test_auracraft_cohost_falls_back_to_cloudflare_and_pollinations(monkeypatch)
     res_pol = client.post("/api/ai/cohost", json={"question": "Status?", "character_name": "Aura-01"})
     assert res_pol.status_code == 200
     assert res_pol.json()["provider"] == "pollinations"
+
+
+def test_auracraft_cohost_teach_and_memory_injection(monkeypatch, tmp_path):
+    monkeypatch.setenv("GEMINI_API_KEY", "fake-gemini-key")
+    monkeypatch.setenv("APP_ENV", "development")
+
+    import app.main as main_mod
+    monkeypatch.setattr(main_mod, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(main_mod, "database_enabled", lambda: False)
+
+    seen_prompts: list[str] = []
+
+    async def fake_post(self, url, headers=None, json=None):
+        seen_prompts.append(json["contents"][0]["parts"][0]["text"])
+        resp = MagicMock()
+        resp.raise_for_status = MagicMock()
+        if "Audience message:" in seen_prompts[-1]:
+            payload = {"candidates": [{"content": {"parts": [{"text": '{"response": "Mingalaba from Yangon!", "expression": "happy", "gesture": "wave"}'}]}}]}
+        else:
+            payload = {"candidates": [{"content": {"parts": [{"text": '{"scenes": [{"title": "Intro", "script": "Mingalaba!", "emotion": "happy", "camera": "bust"}]}'}]}}]}
+        resp.json = MagicMock(return_value=payload)
+        return resp
+
+    monkeypatch.setattr(main_mod.httpx.AsyncClient, "post", fake_post)
+    client = TestClient(app)
+
+    # /teach saves with zero LLM calls
+    teach_res = client.post(
+        "/api/ai/cohost",
+        json={"question": "/teach Always open with Mingalaba for Yangon viewers.", "character_name": "Aura-Test"},
+    )
+    assert teach_res.status_code == 200
+    assert teach_res.json()["provider"] == "brain-teach"
+    assert teach_res.json()["taught"] is True
+    assert len(seen_prompts) == 0
+
+    mem_res = client.get("/api/ai/cohost/memory?character_name=Aura-Test")
+    assert mem_res.status_code == 200
+    assert mem_res.json()["total"] == 1
+
+    ask_res = client.post("/api/ai/cohost", json={"question": "Say hello!", "character_name": "Aura-Test"})
+    assert ask_res.status_code == 200
+    assert "Always open with Mingalaba" in seen_prompts[-1]
+
+    script_res = client.post(
+        "/api/ai/generate-script",
+        json={"character_name": "Aura-Test", "topic": "Opening", "scene_count": 1},
+    )
+    assert script_res.status_code == 200
+    assert "Always open with Mingalaba" in seen_prompts[-1]
