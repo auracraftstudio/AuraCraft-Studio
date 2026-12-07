@@ -36,6 +36,9 @@ out/
 # Cloudflare Workers Edge tooling
 .wrangler/
 
+# Windows local junction alias to apps/web-platform/frontend
+apps/web-studio/
+
 # Sensitive Environment Configurations & Secret Keys
 .env
 .env.*

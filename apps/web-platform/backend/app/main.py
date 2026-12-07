@@ -1978,8 +1978,9 @@ async def generate_video_script(
     scenes: list[dict[str, str]] = []
     try:
         parsed = json.loads(_strip_json_fences(raw))
-        raw_scenes = parsed.get("scenes") if isinstance(parsed, dict) else []
-        for idx, item in enumerate(raw_scenes[: payload.scene_count], start=1):
+        raw_scenes = parsed.get("scenes") if isinstance(parsed, dict) else None
+        scenes_list = raw_scenes if isinstance(raw_scenes, list) else []
+        for idx, item in enumerate(scenes_list[: payload.scene_count], start=1):
             if not isinstance(item, dict):
                 continue
             emo = str(item.get("emotion", "happy")).lower()
