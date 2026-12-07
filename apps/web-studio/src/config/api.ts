@@ -1,13 +1,14 @@
 // AuraCraft Studio — Shared API configuration
 // Uses VITE_API_URL env var when deployed; falls back to live Render production or localhost for development
 
+const EDGE_GATEWAY_URL = 'https://auracraft-studio-edge.auracraftstudio.workers.dev';
 const rawBase = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/+$/, '') || '';
-const sanitizedBase = rawBase.replace('auracraft-backend.onrender.com', 'auracraft-backend-dt1u.onrender.com');
+const sanitizedBase = rawBase.replace('auracraft-backend.onrender.com', 'auracraft-studio-edge.auracraftstudio.workers.dev').replace('auracraft-backend-dt1u.onrender.com', 'auracraft-studio-edge.auracraftstudio.workers.dev');
 
 export const API_BASE_URL =
   (sanitizedBase && sanitizedBase !== 'http://localhost:8010')
     ? sanitizedBase
-    : (import.meta.env.PROD ? 'https://auracraft-backend-dt1u.onrender.com' : (sanitizedBase || 'http://localhost:8010'));
+    : (import.meta.env.PROD ? EDGE_GATEWAY_URL : (sanitizedBase || 'http://localhost:8010'));
 
 export const API_ENDPOINTS = {
   tts:         `${API_BASE_URL}/api/tts/synthesize`,

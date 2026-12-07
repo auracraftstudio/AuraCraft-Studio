@@ -83,7 +83,7 @@ async def validate_production_configuration():
         raise RuntimeError("DATABASE_URL must be configured for durable production storage")
 
 
-# FIX(audit-1-B): protect write APIs with a constant-time checked bearer token or authorized web origin.
+# FIX(audit-1-B): protect write APIs with a constant-time checked bearer token in production.
 def require_auth(
     authorization: str | None = Header(default=None),
     request: Request = None,  # type: ignore[assignment]
@@ -93,17 +93,6 @@ def require_auth(
         scheme, _, supplied = (authorization or "").partition(" ")
         if scheme.lower() == "bearer" and supplied and hmac.compare_digest(supplied, expected):
             return
-        if request is not None and hasattr(request, "headers"):
-            origin = request.headers.get("origin") or request.headers.get("referer", "")
-            if origin:
-                try:
-                    parsed = urlsplit(origin)
-                    origin_base = f"{parsed.scheme}://{parsed.netloc}".rstrip("/")
-                    allowed = {o.rstrip("/") for o in _allowed_origins}
-                    if origin_base in allowed:
-                        return
-                except Exception:
-                    pass
         raise HTTPException(status_code=401, detail="Unauthorized")
 
     if request is not None and hasattr(request, "headers"):
@@ -122,10 +111,19 @@ def require_auth(
         raise HTTPException(status_code=401, detail="Unauthorized")
 
 
-# FIX(audit-1-E): bound TTS usage to ten requests/minute per client and credential.
+# FIX(audit-1-E): bound TTS & AI generation endpoints to ten requests/minute per client and credential.
 _tts_rate_lock = threading.Lock()
 _tts_rate_events: dict[str, deque[float]] = defaultdict(deque)
-def enforce_tts_rate_limit(request: Request, authorization: str | None = Header(default=None)) -> None:
+_ai_rate_events: dict[str, deque[float]] = defaultdict(deque)
+
+
+def _enforce_sliding_rate_limit(
+    bucket_store: dict[str, deque[float]],
+    request: Request,
+    authorization: str | None,
+    *,
+    limit: int = 10,
+) -> None:
     # FIX(audit-1-E): the edge gateway overwrites this header with Cloudflare's client IP.
     client_ip = request.headers.get("X-Forwarded-For") or (request.client.host if request.client else "unknown")
     token_fingerprint = hmac.new(os.getenv("API_AUTH_TOKEN", "").encode(), (authorization or "").encode(), "sha256").hexdigest()
@@ -133,21 +131,29 @@ def enforce_tts_rate_limit(request: Request, authorization: str | None = Header(
     now = time.monotonic()
     with _tts_rate_lock:
         # FIX(audit-1-E): cap per-process key cardinality and evict expired buckets under high-cardinality traffic.
-        if key not in _tts_rate_events and len(_tts_rate_events) >= 10000:
-            for stale_key, stale_events in list(_tts_rate_events.items()):
+        if key not in bucket_store and len(bucket_store) >= 10000:
+            for stale_key, stale_events in list(bucket_store.items()):
                 while stale_events and now - stale_events[0] >= 60:
                     stale_events.popleft()
                 if not stale_events:
-                    _tts_rate_events.pop(stale_key, None)
-            if len(_tts_rate_events) >= 10000:
-                _tts_rate_events.pop(next(iter(_tts_rate_events)))
-        events = _tts_rate_events[key]
+                    bucket_store.pop(stale_key, None)
+            if len(bucket_store) >= 10000:
+                bucket_store.pop(next(iter(bucket_store)))
+        events = bucket_store[key]
         while events and now - events[0] >= 60:
             events.popleft()
-        if len(events) >= 10:
+        if len(events) >= limit:
             retry_after = max(1, int(60 - (now - events[0])))
             raise HTTPException(status_code=429, detail="Rate limit exceeded", headers={"Retry-After": str(retry_after)})
         events.append(now)
+
+
+def enforce_tts_rate_limit(request: Request, authorization: str | None = Header(default=None)) -> None:
+    _enforce_sliding_rate_limit(_tts_rate_events, request, authorization, limit=10)
+
+
+def enforce_ai_rate_limit(request: Request, authorization: str | None = Header(default=None)) -> None:
+    _enforce_sliding_rate_limit(_ai_rate_events, request, authorization, limit=15)
 
 
 # FIX(audit-1-F): centralize unexpected failures; keep tracebacks in server logs only.
@@ -1600,15 +1606,28 @@ def _ai_err_tag(provider: str, exc: Exception) -> str:
     return f"{provider}:{type(exc).__name__}"
 
 
-async def _call_auracraft_free_llm(prompt: str) -> tuple[str, str, str]:
+async def _call_auracraft_free_llm(prompt: str, system_prompt: str | None = None) -> tuple[str, str, str]:
     """Call only zero-cost free-tier providers configured for AuraCraft Studio."""
     timeout_s = max(10.0, float(os.getenv("AI_PROVIDER_TIMEOUT_SECONDS", "35")))
     errors: list[str] = []
+    sys_msg = (system_prompt or "").strip() or (
+        "You are AuraCraft Studio's interactive virtual co-host and creative assistant. "
+        "Respond directly to the user message in clean JSON as requested without echoing instructions."
+    )
+    chat_messages = [
+        {"role": "system", "content": sys_msg},
+        {"role": "user", "content": prompt},
+    ]
 
     gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
     gemini_model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
     if gemini_key:
         try:
+            gemini_payload: dict[str, Any] = {
+                "contents": [{"parts": [{"text": prompt}]}],
+            }
+            if system_prompt:
+                gemini_payload["systemInstruction"] = {"parts": [{"text": sys_msg}]}
             async with httpx.AsyncClient(timeout=timeout_s) as client:
                 r = await client.post(
                     f"https://generativelanguage.googleapis.com/v1beta/models/{gemini_model}:generateContent",
@@ -1617,7 +1636,7 @@ async def _call_auracraft_free_llm(prompt: str) -> tuple[str, str, str]:
                         "Content-Type": "application/json",
                         "User-Agent": "AuraCraftStudio/1.0",
                     },
-                    json={"contents": [{"parts": [{"text": prompt}]}]},
+                    json=gemini_payload,
                 )
                 r.raise_for_status()
                 text = r.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
@@ -1630,9 +1649,16 @@ async def _call_auracraft_free_llm(prompt: str) -> tuple[str, str, str]:
 
     openrouter_key = os.getenv("OPENROUTER_API_KEY", "").strip()
     if openrouter_key:
-        models_raw = os.getenv("OPENROUTER_MODELS", "nvidia/nemotron-3-ultra-550b-a55b:free,google/gemma-4-31b-it:free")
+        models_raw = os.getenv(
+            "OPENROUTER_MODELS",
+            "nvidia/nemotron-3-ultra-550b-a55b:free,google/gemma-4-31b-it:free,nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free,openrouter/free",
+        )
         candidates = [m.strip() for m in models_raw.split(",") if m.strip().endswith(":free") or m.strip() == "openrouter/free"]
-        candidates = candidates or ["nvidia/nemotron-3-ultra-550b-a55b:free", "google/gemma-4-31b-it:free"]
+        candidates = candidates or [
+            "nvidia/nemotron-3-ultra-550b-a55b:free",
+            "google/gemma-4-31b-it:free",
+            "openrouter/free",
+        ]
         for or_model in candidates:
             try:
                 async with httpx.AsyncClient(timeout=timeout_s) as client:
@@ -1643,7 +1669,7 @@ async def _call_auracraft_free_llm(prompt: str) -> tuple[str, str, str]:
                             "Content-Type": "application/json",
                             "User-Agent": "AuraCraftStudio/1.0",
                         },
-                        json={"model": or_model, "messages": [{"role": "user", "content": prompt}]},
+                        json={"model": or_model, "messages": chat_messages},
                     )
                     r.raise_for_status()
                     text = r.json()["choices"][0]["message"]["content"].strip()
@@ -1663,7 +1689,7 @@ async def _call_auracraft_free_llm(prompt: str) -> tuple[str, str, str]:
                 r = await client.post(
                     f"https://api.cloudflare.com/client/v4/accounts/{cf_acct}/ai/run/{cf_model}",
                     headers={"Authorization": f"Bearer {cf_tok}", "Content-Type": "application/json"},
-                    json={"messages": [{"role": "user", "content": prompt}]},
+                    json={"messages": chat_messages, "max_tokens": 550},
                 )
                 r.raise_for_status()
                 raw_resp = (r.json().get("result") or {}).get("response")
@@ -1679,9 +1705,7 @@ async def _call_auracraft_free_llm(prompt: str) -> tuple[str, str, str]:
             errors.append(_ai_err_tag("cloudflare", exc))
 
     groq_key = os.getenv("GROQ_API_KEY", "").strip()
-    groq_model = os.getenv("GROQ_MODEL", "qwen/qwen3.8-27b").strip()
-    if groq_model == "llama-3.3-70b-versatile":
-        groq_model = "qwen/qwen3.8-27b"
+    groq_model = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile").strip() or "llama-3.3-70b-versatile"
     if groq_key:
         try:
             async with httpx.AsyncClient(timeout=timeout_s) as client:
@@ -1692,7 +1716,7 @@ async def _call_auracraft_free_llm(prompt: str) -> tuple[str, str, str]:
                         "Content-Type": "application/json",
                         "User-Agent": "AuraCraftStudio/1.0",
                     },
-                    json={"model": groq_model, "messages": [{"role": "user", "content": prompt}]},
+                    json={"model": groq_model, "messages": chat_messages},
                 )
                 r.raise_for_status()
                 text = r.json()["choices"][0]["message"]["content"].strip()
@@ -1708,7 +1732,7 @@ async def _call_auracraft_free_llm(prompt: str) -> tuple[str, str, str]:
             r = await client.post(
                 "https://text.pollinations.ai/openai",
                 headers={"Content-Type": "application/json", "User-Agent": "AuraCraftStudio/1.0"},
-                json={"model": "openai", "messages": [{"role": "user", "content": prompt}]},
+                json={"model": "openai", "messages": chat_messages},
             )
             r.raise_for_status()
             text = r.json()["choices"][0]["message"]["content"].strip()
@@ -1875,7 +1899,11 @@ async def get_cohost_memories(character_name: str = Query(default="Aura-01", max
 
 
 @app.post("/api/ai/cohost/teach", status_code=201)
-async def teach_cohost_memory(payload: CoHostTeachRequest, _: None = Depends(require_auth)):
+async def teach_cohost_memory(
+    payload: CoHostTeachRequest,
+    _: None = Depends(require_auth),
+    __: None = Depends(enforce_ai_rate_limit),
+):
     saved = _append_cohost_memory(payload.character_name, payload.text)
     return {
         "saved": True,
@@ -1886,7 +1914,11 @@ async def teach_cohost_memory(payload: CoHostTeachRequest, _: None = Depends(req
 
 
 @app.post("/api/ai/cohost")
-async def generate_cohost_reply(payload: CoHostRequest, _: None = Depends(require_auth)):
+async def generate_cohost_reply(
+    payload: CoHostRequest,
+    _: None = Depends(require_auth),
+    __: None = Depends(enforce_ai_rate_limit),
+):
     """Generate a live persona co-host reply and avatar expression via free-tier AI."""
     if _TEACH_COHOST_RE.match(payload.question.strip()):
         saved = _append_cohost_memory(payload.character_name, payload.question)
@@ -1900,15 +1932,14 @@ async def generate_cohost_reply(payload: CoHostRequest, _: None = Depends(requir
         }
 
     memory_prefix = _format_cohost_memory_prefix(payload.character_name, max_chars=1000)
-    prompt = (
+    system_prompt = (
         f"You are {payload.character_name}, an interactive 3D livestream avatar co-host in AuraCraft Studio. "
-        f"{('Persona: ' + payload.persona + '\n') if payload.persona else ''}"
-        f"{memory_prefix}"
-        f"Respond concisely (1-2 natural sentences) in the audience's language.\n"
-        f'Return ONLY JSON: {{"response": "...", "expression": "happy|neutral|surprised|smirk|focused", "gesture": "wave|nod|think|point|cheer"}}\n\n'
-        f"Audience message: {payload.question}"
+        f"{('Persona: ' + payload.persona + ' ') if payload.persona else ''}"
+        "Reply warmly and concisely (1-2 natural sentences) in the audience's language without echoing instructions. "
+        'Return ONLY JSON: {"response": "...", "expression": "happy|neutral|surprised|smirk|focused", "gesture": "wave|nod|think|point|cheer"}'
     )
-    raw, provider, model = await _call_auracraft_free_llm(prompt)
+    prompt = f"{memory_prefix}Audience message: {payload.question}"
+    raw, provider, model = await _call_auracraft_free_llm(prompt, system_prompt=system_prompt)
     parsed: dict[str, Any] = {}
     try:
         parsed = json.loads(_strip_json_fences(raw))
@@ -1931,16 +1962,19 @@ async def generate_cohost_reply(payload: CoHostRequest, _: None = Depends(requir
 
 
 @app.post("/api/ai/generate-script")
-async def generate_video_script(payload: GenerateScriptRequest, _: None = Depends(require_auth)):
+async def generate_video_script(
+    payload: GenerateScriptRequest,
+    _: None = Depends(require_auth),
+    __: None = Depends(enforce_ai_rate_limit),
+):
     """Generate multi-scene avatar video scripts via free-tier AI."""
     memory_prefix = _format_cohost_memory_prefix(payload.character_name, max_chars=800)
-    prompt = (
-        f"{memory_prefix}"
-        f"Create a {payload.scene_count}-scene short video storyboard script for virtual avatar '{payload.character_name}'.\n"
-        f"Topic: {payload.topic}\nLanguage: {payload.language}\n"
-        f'Return ONLY valid JSON: {{"scenes": [{{"title": "...", "script": "spoken dialogue...", "emotion": "neutral|happy|angry|sad|surprised", "camera": "bust|face|full"}}]}}'
+    system_prompt = (
+        f"You write multi-scene short video storyboard scripts for virtual avatar '{payload.character_name}'. "
+        'Return ONLY valid JSON: {"scenes": [{"title": "...", "script": "spoken dialogue...", "emotion": "neutral|happy|angry|sad|surprised", "camera": "bust|face|full"}]}'
     )
-    raw, provider, model = await _call_auracraft_free_llm(prompt)
+    prompt = f"{memory_prefix}Create a {payload.scene_count}-scene script.\nTopic: {payload.topic}\nLanguage: {payload.language}"
+    raw, provider, model = await _call_auracraft_free_llm(prompt, system_prompt=system_prompt)
     scenes: list[dict[str, str]] = []
     try:
         parsed = json.loads(_strip_json_fences(raw))

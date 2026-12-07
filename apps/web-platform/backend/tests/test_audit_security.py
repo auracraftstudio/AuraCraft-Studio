@@ -24,6 +24,23 @@ def test_require_auth_rejects_missing_or_wrong_scheme(monkeypatch):
         assert error.value.status_code == 401
 
 
+def test_require_auth_rejects_spoofed_origin_when_token_configured(monkeypatch):
+    monkeypatch.setenv("API_AUTH_TOKEN", "correct-token")
+    spoofed = Request({
+        "type": "http",
+        "method": "POST",
+        "path": "/api/ai/cohost",
+        "headers": [(b"origin", b"https://auracraft-studio.vercel.app")],
+        "client": ("192.0.2.10", 1234),
+        "server": ("test", 80),
+        "scheme": "http",
+        "query_string": b"",
+    })
+    with pytest.raises(HTTPException) as error:
+        require_auth(None, spoofed)
+    assert error.value.status_code == 401
+
+
 def test_require_auth_fails_closed_in_production_without_config(monkeypatch):
     monkeypatch.delenv("API_AUTH_TOKEN", raising=False)
     monkeypatch.setenv("ENVIRONMENT", "production")

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
-import json
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import MagicMock
 
 from fastapi.testclient import TestClient
 
@@ -24,10 +23,11 @@ def test_auracraft_cohost_and_script_endpoints(monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "fake-gemini-key")
     monkeypatch.setenv("APP_ENV", "development")
 
-    async def fake_post(self, url, headers=None, json=None):
+    async def fake_post(self, url, headers=None, json=None):  # noqa: A002
+        payload_data = json or {}
         resp = MagicMock()
         resp.raise_for_status = MagicMock()
-        if "Audience message:" in json["contents"][0]["parts"][0]["text"]:
+        if "Audience message:" in payload_data["contents"][0]["parts"][0]["text"]:
             payload = {
                 "candidates": [{
                     "content": {
@@ -72,10 +72,12 @@ def test_auracraft_cohost_falls_back_to_cloudflare_and_pollinations(monkeypatch)
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
     monkeypatch.setenv("APP_ENV", "development")
 
-    async def fake_post(self, url, headers=None, json=None):
+    async def fake_post(self, url, headers=None, json=None):  # noqa: A002
+        _ = headers, json
         resp = MagicMock()
         resp.raise_for_status = MagicMock()
         if "api.cloudflare.com" in url:
+            assert any(m.get("role") == "system" for m in (json or {}).get("messages", []))
             resp.json = MagicMock(return_value={"result": {"response": {"response": "Cloudflare ready!", "expression": "neutral", "gesture": "nod"}}})
         else:
             resp.json = MagicMock(return_value={"choices": [{"message": {"content": '{"response": "Pollinations ready!", "expression": "happy", "gesture": "wave"}'}}]})
@@ -105,8 +107,9 @@ def test_auracraft_cohost_teach_and_memory_injection(monkeypatch, tmp_path):
 
     seen_prompts: list[str] = []
 
-    async def fake_post(self, url, headers=None, json=None):
-        seen_prompts.append(json["contents"][0]["parts"][0]["text"])
+    async def fake_post(self, url, headers=None, json=None):  # noqa: A002
+        _ = headers
+        seen_prompts.append((json or {})["contents"][0]["parts"][0]["text"])
         resp = MagicMock()
         resp.raise_for_status = MagicMock()
         if "Audience message:" in seen_prompts[-1]:

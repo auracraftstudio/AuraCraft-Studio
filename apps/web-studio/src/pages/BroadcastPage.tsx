@@ -576,7 +576,8 @@ export const BroadcastPage: React.FC = () => {
                 'Hello Aura! Say hi to the stream!',
                 'Show your ultimate combat power!',
                 'How does your VRM rig work?',
-                'React to a big donation hype!'
+                'React to a big donation hype!',
+                '/teach Always greet Myanmar viewers warmly first!',
               ].map((preset) => (
                 <button
                   key={preset}
@@ -596,7 +597,7 @@ export const BroadcastPage: React.FC = () => {
                 type="text"
                 value={chatInput}
                 onChange={(e) => setChatInput(e.target.value)}
-                placeholder="Ask your 3D avatar co-host a question from live chat..."
+                placeholder="Ask co-host or type /teach <lore/rule> to save permanently..."
                 className="flex-1 bg-[#050A14] border border-[#1A2540] rounded-xl px-3.5 py-2 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-purple-500"
               />
               <button
