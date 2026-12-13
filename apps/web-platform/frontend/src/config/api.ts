@@ -22,3 +22,23 @@ export const API_ENDPOINTS = {
   aiCohost:        `${API_BASE_URL}/api/ai/cohost`,
   aiGenerateScript:`${API_BASE_URL}/api/ai/generate-script`,
 } as const;
+
+/**
+ * Adds the active Supabase access token to requests sent through the edge
+ * gateway.  The token is deliberately never used as a replacement for the
+ * gateway's server credential: the Worker validates it and then injects its
+ * own backend-only credential.
+ */
+export function authenticatedFetch(input: RequestInfo | URL, init: RequestInit = {}) {
+  const headers = new Headers(init.headers);
+  try {
+    const raw = localStorage.getItem('auracraft_auth_user');
+    const token = raw ? (JSON.parse(raw) as { token?: unknown }).token : null;
+    if (typeof token === 'string' && token.length > 0) {
+      headers.set('Authorization', `Bearer ${token}`);
+    }
+  } catch {
+    // A malformed/expired local session must not fabricate authorization.
+  }
+  return fetch(input, { ...init, headers });
+}

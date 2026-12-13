@@ -5,7 +5,7 @@ import {
 } from 'lucide-react';
 import { lipSync } from '../audio/lipSyncAnalyzer';
 import { formatTtsRatePitch } from './voiceLabUtils';
-import { API_ENDPOINTS } from '../config/api';
+import { API_ENDPOINTS, authenticatedFetch } from '../config/api';
 
 export const VoiceLabPage: React.FC = () => {
   const [selectedVoice, setSelectedVoice] = useState('my-MM-NilarNeural');
@@ -110,7 +110,7 @@ export const VoiceLabPage: React.FC = () => {
 
   useEffect(() => {
     let cancelled = false;
-    fetch(API_ENDPOINTS.voices)
+    authenticatedFetch(API_ENDPOINTS.voices)
       .then(async (response) => {
         if (!response.ok) throw new Error('Voice catalog unavailable');
         const records = await response.json();
@@ -164,7 +164,7 @@ export const VoiceLabPage: React.FC = () => {
     try {
       const backendUrl = API_ENDPOINTS.tts;
       const ttsSettings = formatTtsRatePitch(rate, pitch);
-      const res = await fetch(backendUrl, {
+      const res = await authenticatedFetch(backendUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

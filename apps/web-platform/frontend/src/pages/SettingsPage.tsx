@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { clearAllLocalData } from '../db/database';
-import { API_BASE_URL, API_ENDPOINTS } from '../config/api';
+import { API_BASE_URL, API_ENDPOINTS, authenticatedFetch } from '../config/api';
 import { 
   Settings, Server, CheckCircle2, AlertCircle, RefreshCw, 
   Database, Trash2, Cpu, Globe, Send, ShieldCheck, Loader2,
@@ -16,7 +16,7 @@ export const SettingsPage: React.FC = () => {
   const checkHealth = async () => {
     setApiStatus('checking');
     try {
-      const res = await fetch(API_BASE_URL + '/ready', { method: 'GET' });
+      const res = await authenticatedFetch(API_BASE_URL + '/ready', { method: 'GET' });
       if (res.ok) setApiStatus('online');
       else setApiStatus('offline');
     } catch {
@@ -32,7 +32,7 @@ export const SettingsPage: React.FC = () => {
     setIsTestingTelegram(true);
     setTelegramStatus('Verifying Telegram bot credentials...');
     try {
-      const res = await fetch(API_BASE_URL + '/api/telegram/test');
+      const res = await authenticatedFetch(API_BASE_URL + '/api/telegram/test');
       const data = await res.json();
       if (!res.ok || !data.ok) throw new Error('Telegram bot check failed');
       setTelegramStatus('Connected: @' + (data.username || 'unknown'));

@@ -5,7 +5,7 @@ import {
   Wand2, Image, ChevronRight, Loader2, Play, User, Trash2,
   Meh, Frown, AlertCircle, Flame, Check
 } from 'lucide-react';
-import { API_ENDPOINTS } from '../config/api';
+import { API_ENDPOINTS, authenticatedFetch } from '../config/api';
 import { useObjectUrl } from '../hooks/useObjectUrl';
 import { limitPollinationsPrompt } from './photoAvatarUtils';
 
@@ -282,7 +282,7 @@ export const PhotoAvatarPage: React.FC = () => {
     setStatusMsg('Synthesizing speech via Edge-TTS...');
 
     try {
-      const res = await fetch(API_ENDPOINTS.tts, {
+      const res = await authenticatedFetch(API_ENDPOINTS.tts, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

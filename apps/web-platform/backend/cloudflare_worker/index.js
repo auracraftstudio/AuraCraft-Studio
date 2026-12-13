@@ -43,6 +43,40 @@ function corsHeaders(origin) {
   };
 }
 
+/**
+ * Validate the browser session with Supabase before allowing the edge gateway
+ * to spend a server-side API credential. Origin checks are not authentication:
+ * any browser can forge an Origin header outside the browser CORS model.
+ */
+async function authenticatedBrowserUser(request, env) {
+  const authorization = request.headers.get("Authorization") || "";
+  const [scheme, token] = authorization.split(/\s+/, 2);
+  if (scheme?.toLowerCase() !== "bearer" || !token) return null;
+  if (!env.SUPABASE_URL || !env.SUPABASE_PUBLISHABLE_KEY) return null;
+
+  let userEndpoint;
+  try {
+    userEndpoint = new URL("/auth/v1/user", env.SUPABASE_URL);
+  } catch {
+    return null;
+  }
+
+  try {
+    const response = await fetch(userEndpoint.toString(), {
+      headers: {
+        "apikey": env.SUPABASE_PUBLISHABLE_KEY,
+        "Authorization": `Bearer ${token}`,
+      },
+      redirect: "manual",
+    });
+    if (!response.ok) return null;
+    const user = await response.json();
+    return typeof user?.id === "string" && user.id ? user : null;
+  } catch {
+    return null;
+  }
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -248,6 +282,10 @@ export default {
     if (!env.BACKEND_API_URL || !env.API_AUTH_TOKEN) {
       return Response.json({ error: "api_gateway_not_configured" }, { status: 503, headers: corsHeaders(origin) });
     }
+    const user = await authenticatedBrowserUser(request, env);
+    if (!user) {
+      return Response.json({ error: "authentication_required" }, { status: 401, headers: corsHeaders(origin) });
+    }
 
     try {
       // FIX(audit-3-G): keep API_AUTH_TOKEN at the edge; it is never exposed in browser bundles.
@@ -255,6 +293,8 @@ export default {
       if (backend.protocol !== "https:") return Response.json({ error: "backend_not_configured" }, { status: 503 });
       const headers = new Headers(request.headers);
       headers.set("Authorization", `Bearer ${env.API_AUTH_TOKEN}`);
+      headers.set("X-AuraCraft-User-Id", user.id);
+      if (typeof user.email === "string") headers.set("X-AuraCraft-User-Email", user.email);
       headers.set("X-Forwarded-For", request.headers.get("CF-Connecting-IP") || "unknown");
       headers.delete("Origin");
       const response = await fetch(backend.toString(), {

@@ -135,6 +135,11 @@ test("Telegram API proxy injects the Worker-held webhook secret", async () => {
   const originalFetch = globalThis.fetch;
   let forwarded;
   globalThis.fetch = async (url, init) => {
+    if (String(url) === "https://supabase.example/auth/v1/user") {
+      assert.equal(init.headers.Authorization, "Bearer user-session-token");
+      assert.equal(init.headers.apikey, "publishable-key");
+      return Response.json({ id: "user-123", email: "owner@example.com" });
+    }
     forwarded = { url: String(url), init };
     return Response.json({ ok: true });
   };
@@ -166,6 +171,11 @@ test("browser API proxy injects the server-side bearer token and forwards client
   const originalFetch = globalThis.fetch;
   let forwarded;
   globalThis.fetch = async (url, init) => {
+    if (String(url) === "https://supabase.example/auth/v1/user") {
+      assert.equal(init.headers.Authorization, "Bearer user-session-token");
+      assert.equal(init.headers.apikey, "publishable-key");
+      return Response.json({ id: "user-123", email: "owner@example.com" });
+    }
     forwarded = { url: String(url), init };
     return Response.json({ ok: true });
   };
@@ -174,6 +184,7 @@ test("browser API proxy injects the server-side bearer token and forwards client
       method: "POST",
       headers: {
         Origin: "https://studio.example.com",
+        Authorization: "Bearer user-session-token",
         "CF-Connecting-IP": "198.51.100.42",
         "Content-Type": "application/json",
       },
@@ -182,15 +193,38 @@ test("browser API proxy injects the server-side bearer token and forwards client
       BACKEND_API_URL: "https://api.example.com",
       API_AUTH_TOKEN: "server-only-token",
       ALLOWED_ORIGINS: "https://studio.example.com",
+      SUPABASE_URL: "https://supabase.example",
+      SUPABASE_PUBLISHABLE_KEY: "publishable-key",
     });
     assert.equal(response.status, 200);
     assert.equal(response.headers.get("Access-Control-Allow-Origin"), "https://studio.example.com");
     assert.equal(forwarded.url, "https://api.example.com/api/tts/synthesize?mode=test");
     assert.equal(forwarded.init.headers.get("Authorization"), "Bearer server-only-token");
     assert.equal(forwarded.init.headers.get("X-Forwarded-For"), "198.51.100.42");
+    assert.equal(forwarded.init.headers.get("X-AuraCraft-User-Id"), "user-123");
+    assert.equal(forwarded.init.headers.get("X-AuraCraft-User-Email"), "owner@example.com");
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test("browser API proxy rejects a missing or unverifiable user session", async () => {
+  const response = await worker.fetch(new Request("https://worker.example/api/tts/synthesize", {
+    method: "POST",
+    headers: {
+      Origin: "https://studio.example.com",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ text: "hello" }),
+  }), {
+    BACKEND_API_URL: "https://api.example.com",
+    API_AUTH_TOKEN: "server-only-token",
+    ALLOWED_ORIGINS: "https://studio.example.com",
+    SUPABASE_URL: "https://supabase.example",
+    SUPABASE_PUBLISHABLE_KEY: "publishable-key",
+  });
+  assert.equal(response.status, 401);
+  assert.deepEqual(await response.json(), { error: "authentication_required" });
 });
 
 test("browser API proxy rejects origins outside the explicit allowlist", async () => {

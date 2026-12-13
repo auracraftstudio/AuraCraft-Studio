@@ -14,7 +14,7 @@ import {
   ChevronDown,
   ChevronUp,
 } from 'lucide-react';
-import { API_BASE_URL, API_ENDPOINTS } from '../config/api';
+import { API_BASE_URL, API_ENDPOINTS, authenticatedFetch } from '../config/api';
 import {
   getTelemetrySnapshot,
   subscribeTelemetry,
@@ -63,8 +63,8 @@ export function UsagePage() {
     setBackendError(null);
     try {
       const [usageRes, readyRes] = await Promise.all([
-        fetch(API_ENDPOINTS.aiUsage),
-        fetch(`${API_BASE_URL}/ready`).catch(() => null),
+        authenticatedFetch(API_ENDPOINTS.aiUsage),
+        authenticatedFetch(`${API_BASE_URL}/ready`).catch(() => null),
       ]);
       if (!usageRes.ok) throw new Error(`Backend telemetry HTTP ${usageRes.status}`);
       setBackendUsage((await usageRes.json()) as BackendUsagePayload);

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { API_BASE_URL, API_ENDPOINTS } from '../config/api';
+import { API_BASE_URL, API_ENDPOINTS, authenticatedFetch } from '../config/api';
 import { 
   Play, RotateCcw, CheckCircle2, SkipForward, AlertTriangle, 
   UserCircle2, Mic, SmilePlus, Sliders, MonitorPlay, Video, Download,
@@ -118,8 +118,8 @@ export function WorkflowsPage() {
     (async () => {
       try {
         const [readyRes, usageRes] = await Promise.all([
-          fetch(`${API_BASE_URL}/ready`),
-          fetch(API_ENDPOINTS.aiUsage),
+          authenticatedFetch(`${API_BASE_URL}/ready`),
+          authenticatedFetch(API_ENDPOINTS.aiUsage),
         ]);
         if (!active) return;
         if (readyRes.ok) {

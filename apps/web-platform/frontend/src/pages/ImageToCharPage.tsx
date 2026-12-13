@@ -4,7 +4,7 @@ import {
   Camera, Wand2, ArrowRight, Image as ImageIcon, Zap, Star, Heart, User,
   Palette, Layers, Globe, PenTool, Check, Volume2, Square
 } from 'lucide-react';
-import { API_ENDPOINTS } from '../config/api';
+import { API_ENDPOINTS, authenticatedFetch } from '../config/api';
 
 // ─── Style Presets ────────────────────────────────────────────────────────────
 const CHARACTER_STYLES = [
@@ -325,7 +325,7 @@ export const ImageToCharPage: React.FC<ImageToCharPageProps> = ({
     if (!ttsText.trim() || !convertedUrl) return;
     setIsGenTTS(true);
     try {
-      const res = await fetch(API_ENDPOINTS.tts, {
+      const res = await authenticatedFetch(API_ENDPOINTS.tts, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text: ttsText, voice: ttsVoice, rate: '+0%', pitch: '+0Hz' }),

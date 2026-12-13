@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Volume2, Mic, Play, Loader2, Download, Sliders, Sparkles, MessageSquare } from 'lucide-react';
 import { lipSync } from '../audio/lipSyncAnalyzer';
 import { translations, type Language } from '../utils/i18n';
-import { API_ENDPOINTS } from '../config/api';
+import { API_ENDPOINTS, authenticatedFetch } from '../config/api';
 import { recordApiRequest, recordTelemetryError } from '../utils/telemetry';
 
 interface VoiceSelectorProps {
@@ -60,7 +60,7 @@ export const VoiceSelector: React.FC<VoiceSelectorProps> = ({
       const rateStr = rate >= 1.0 ? `+${Math.round((rate - 1.0) * 100)}%` : `-${Math.round((1.0 - rate) * 100)}%`;
       const pitchStr = pitch >= 0 ? `+${pitch}Hz` : `${pitch}Hz`;
 
-      const res = await fetch(backendUrl, {
+      const res = await authenticatedFetch(backendUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

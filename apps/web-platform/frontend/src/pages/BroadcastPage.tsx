@@ -10,7 +10,7 @@ import {
   type AudioMotionSignal,
   type CoHostInteraction
 } from './broadcastUtils';
-import { API_ENDPOINTS } from '../config/api';
+import { API_ENDPOINTS, authenticatedFetch } from '../config/api';
 import { recordApiRequest, recordTelemetryError } from '../utils/telemetry';
 import { 
   Tv, Copy, Check, Monitor, Sparkles, Sliders, 
@@ -117,7 +117,7 @@ export const BroadcastPage: React.FC = () => {
     setChatSending(true);
     setChatInput('');
     try {
-      const res = await fetch(API_ENDPOINTS.aiCohost, {
+      const res = await authenticatedFetch(API_ENDPOINTS.aiCohost, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ question: clean, character_name: 'Aura-01' }),

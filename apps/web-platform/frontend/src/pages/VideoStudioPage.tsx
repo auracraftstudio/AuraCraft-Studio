@@ -3,7 +3,7 @@ import {
   Clapperboard, Video, Plus, Trash2, Download, Check, Sparkles, 
   Smartphone, Monitor, Clock, Play, Loader2, Camera, Sliders, Film
 } from 'lucide-react';
-import { API_ENDPOINTS } from '../config/api';
+import { API_ENDPOINTS, authenticatedFetch } from '../config/api';
 import { createSceneId } from './videoStudioUtils';
 import { Viewport3D } from '../components/Viewport3D';
 
@@ -73,7 +73,7 @@ export const VideoStudioPage: React.FC = () => {
   const [videoRenderNotice, setVideoRenderNotice] = useState<string | null>(null);
 
   useEffect(() => {
-    fetch(API_ENDPOINTS.characters).then(async (response) => {
+    authenticatedFetch(API_ENDPOINTS.characters).then(async (response) => {
       if (!response.ok) return;
       const records = await response.json();
       if (Array.isArray(records) && records.length) {
@@ -87,7 +87,7 @@ export const VideoStudioPage: React.FC = () => {
     }).catch(() => {
       // Retain DEFAULT_STUDIO_CHARACTERS silently without alarming warning banner
     });
-    fetch(API_ENDPOINTS.voices).then(async (response) => {
+    authenticatedFetch(API_ENDPOINTS.voices).then(async (response) => {
       if (!response.ok) return;
       const voices = await response.json();
       if (Array.isArray(voices) && voices.length) setAvailableVoices(voices);
@@ -181,7 +181,7 @@ export const VideoStudioPage: React.FC = () => {
 
     try {
       const scriptText = scenes.map((s) => s.script).join('\n');
-      const res = await fetch(API_ENDPOINTS.renderPlan, {
+      const res = await authenticatedFetch(API_ENDPOINTS.renderPlan, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -214,7 +214,7 @@ export const VideoStudioPage: React.FC = () => {
     setIsGeneratingAiScript(true);
     setGenerationError(null);
     try {
-      const res = await fetch(API_ENDPOINTS.aiGenerateScript, {
+      const res = await authenticatedFetch(API_ENDPOINTS.aiGenerateScript, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -355,7 +355,7 @@ export const VideoStudioPage: React.FC = () => {
       }
       const audioBuffers: AudioBuffer[] = [];
       for (let index = 0; index < scenes.length; index += 1) {
-        const response = await fetch(API_ENDPOINTS.tts, {
+        const response = await authenticatedFetch(API_ENDPOINTS.tts, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ text: scenes[index].script, voice: voiceId }),

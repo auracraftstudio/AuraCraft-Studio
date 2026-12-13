@@ -26,3 +26,5 @@ enabled = true
 # - TELEGRAM_GROUP_CHAT_ID
 # - TELEGRAM_TOPIC_ID
 # - TELEGRAM_ALLOWED_USER_IDS
+# - SUPABASE_URL (AuraCraft Supabase project URL)
+# - SUPABASE_PUBLISHABLE_KEY (AuraCraft browser publishable key)
